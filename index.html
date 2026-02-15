@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>残響 - Zankyō</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      overflow: hidden;
+      background: #000;
+      font-family: 'Segoe UI', 'Yu Gothic', sans-serif;
+      cursor: none;
+    }
+    canvas { display: block; }
+
+    #ui-layer {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    #title-screen {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: #000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      cursor: default;
+      pointer-events: all;
+    }
+
+    #title-screen h1 {
+      font-size: 120px;
+      color: #e8e8e8;
+      font-family: serif;
+      letter-spacing: 30px;
+      text-shadow: 0 0 40px rgba(180,0,0,0.5);
+      animation: titlePulse 4s ease-in-out infinite;
+    }
+
+    #title-screen h2 {
+      font-size: 24px;
+      color: #888;
+      margin-top: 10px;
+      letter-spacing: 15px;
+      font-weight: 300;
+    }
+
+    #title-screen .subtitle {
+      font-size: 16px;
+      color: #555;
+      margin-top: 40px;
+      letter-spacing: 5px;
+    }
+
+    #title-screen .start-prompt {
+      font-size: 18px;
+      color: #aaa;
+      margin-top: 80px;
+      animation: blink 2s ease-in-out infinite;
+      letter-spacing: 3px;
+    }
+
+    @keyframes titlePulse {
+      0%, 100% { opacity: 0.8; }
+      50% { opacity: 1; text-shadow: 0 0 60px rgba(180,0,0,0.8); }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 0.3; }
+      50% { opacity: 1; }
+    }
+
+    #hud {
+      display: none;
+    }
+
+    #hud.active {
+      display: block;
+    }
+
+    #crosshair {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 4px; height: 4px;
+      border-radius: 50%;
+      background: rgba(200,200,200,0.3);
+      z-index: 11;
+    }
+
+    #sanity-bar {
+      position: fixed;
+      bottom: 40px; left: 50%;
+      transform: translateX(-50%);
+      width: 200px; height: 3px;
+      background: rgba(255,255,255,0.1);
+      z-index: 11;
+    }
+
+    #sanity-fill {
+      width: 100%;
+      height: 100%;
+      background: rgba(200,200,200,0.5);
+      transition: width 0.5s ease;
+    }
+
+    #pulse-indicator {
+      position: fixed;
+      bottom: 60px; left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: rgba(200,200,200,0.3);
+      letter-spacing: 3px;
+      z-index: 11;
+    }
+
+    #objective {
+      position: fixed;
+      top: 30px; left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      color: rgba(200,200,200,0.4);
+      letter-spacing: 2px;
+      z-index: 11;
+      transition: opacity 1s ease;
+    }
+
+    #fear-overlay {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 9;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.8) 100%);
+    }
+
+    #damage-flash {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 12;
+      background: rgba(80,0,0,0);
+      transition: background 0.1s ease;
+    }
+
+    #game-over {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.95);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      pointer-events: all;
+      cursor: default;
+    }
+
+    #game-over h1 {
+      font-size: 60px;
+      color: #8b0000;
+      font-family: serif;
+      letter-spacing: 15px;
+    }
+
+    #game-over p {
+      color: #666;
+      margin-top: 30px;
+      font-size: 14px;
+      letter-spacing: 3px;
+    }
+
+    #game-over .restart {
+      color: #888;
+      margin-top: 60px;
+      font-size: 16px;
+      animation: blink 2s ease-in-out infinite;
+      letter-spacing: 3px;
+      cursor: pointer;
+    }
+
+    #win-screen {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.95);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      pointer-events: all;
+      cursor: default;
+    }
+
+    #win-screen h1 {
+      font-size: 48px;
+      color: #e8e8e8;
+      font-family: serif;
+      letter-spacing: 15px;
+    }
+
+    #win-screen p {
+      color: #888;
+      margin-top: 20px;
+      font-size: 14px;
+      letter-spacing: 2px;
+      max-width: 500px;
+      text-align: center;
+      line-height: 1.8;
+    }
+
+    #loading-screen {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: #000;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 300;
+    }
+
+    #loading-screen p {
+      color: #555;
+      font-size: 14px;
+      letter-spacing: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="title-screen">
+    <h1>残響</h1>
+    <h2>Z A N K Y Ō</h2>
+    <div class="subtitle">— ECHOES —</div>
+    <div class="start-prompt">CLICK TO BEGIN</div>
+  </div>
+
+  <div id="loading-screen">
+    <p>ENTERING THE TEMPLE...</p>
+  </div>
+
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="sanity-bar"><div id="sanity-fill"></div></div>
+    <div id="pulse-indicator">SPACE - PULSE</div>
+    <div id="objective"></div>
+    <div id="fear-overlay"></div>
+    <div id="damage-flash"></div>
+  </div>
+
+  <div id="game-over">
+    <h1>魂喰</h1>
+    <p>YOUR SOUL HAS BEEN CONSUMED</p>
+    <div class="restart" onclick="location.reload()">CLICK TO RETRY</div>
+  </div>
+
+  <div id="win-screen">
+    <h1>解放</h1>
+    <p>You have purified the temple and broken the curse. The echoes fall silent. Dawn breaks through the ancient walls.</p>
+    <p style="margin-top: 40px; color: #555;">Thank you for playing 残響 ZANKYŌ</p>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
