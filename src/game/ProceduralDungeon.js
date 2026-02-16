@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createEchoMaterial } from '../shaders/echolocation.js';
+import { createDungeonMaterial } from '../shaders/echolocation.js';
 
 // ===== BIOME DEFINITIONS =====
 const BIOMES = {
@@ -7,16 +7,19 @@ const BIOMES = {
     name: 'Mossy Stone', wallColor: 0x4a6a4a, floorColor: 0x3a5a3a,
     ceilingColor: 0x2a4a2a, propColor: 0x5a7a5a, accentColor: 0x6a8a4a,
     fogColor: 0x0a150a, fogDensity: 0.012, ambientColor: 0x0a150a, ambientIntensity: 0.65,
+    candleColor: 0xffaa44, candleIntensity: 1.5,
   },
   fire: {
     name: 'Burning Temple', wallColor: 0x6a3020, floorColor: 0x4a2515,
     ceilingColor: 0x3a1a0a, propColor: 0x8a4530, accentColor: 0xaa5520,
     fogColor: 0x150500, fogDensity: 0.01, ambientColor: 0x150a05, ambientIntensity: 0.7,
+    candleColor: 0xff5500, candleIntensity: 2.0,
   },
   void: {
     name: 'The Void', wallColor: 0x2a1a4a, floorColor: 0x1a0a3a,
     ceilingColor: 0x100a2a, propColor: 0x3a2a5a, accentColor: 0x5a3a8a,
     fogColor: 0x050010, fogDensity: 0.008, ambientColor: 0x0a0515, ambientIntensity: 0.6,
+    candleColor: 0x8844ff, candleIntensity: 1.8,
   },
 };
 
@@ -48,13 +51,13 @@ class BSPNode {
     const splitH = this.w > this.h ? false : this.h > this.w ? true : Math.random() > 0.5;
 
     if (splitH) {
-      const splitZ = this.z + minSize + Math.floor(Math.random() * (this.h - minSize * 2));
-      this.left = new BSPNode(this.x, this.z, this.w, splitZ - this.z);
-      this.right = new BSPNode(this.x, splitZ, this.w, this.h - (splitZ - this.z));
+      const split = this.z + minSize + Math.floor(Math.random() * (this.h - minSize * 2));
+      this.left = new BSPNode(this.x, this.z, this.w, split - this.z);
+      this.right = new BSPNode(this.x, split, this.w, this.z + this.h - split);
     } else {
-      const splitX = this.x + minSize + Math.floor(Math.random() * (this.w - minSize * 2));
-      this.left = new BSPNode(this.x, this.z, splitX - this.x, this.h);
-      this.right = new BSPNode(splitX, this.z, this.w - (splitX - this.x), this.h);
+      const split = this.x + minSize + Math.floor(Math.random() * (this.w - minSize * 2));
+      this.left = new BSPNode(this.x, this.z, split - this.x, this.h);
+      this.right = new BSPNode(split, this.z, this.x + this.w - split, this.h);
     }
 
     this.left.split(depth + 1, maxDepth, minSize);
@@ -62,12 +65,13 @@ class BSPNode {
   }
 
   createRoom(minSize) {
-    const margin = 1;
-    const rw = minSize + Math.floor(Math.random() * Math.max(1, this.w - minSize - margin * 2));
-    const rh = minSize + Math.floor(Math.random() * Math.max(1, this.h - minSize - margin * 2));
-    const rx = this.x + margin + Math.floor(Math.random() * Math.max(1, this.w - rw - margin * 2));
-    const rz = this.z + margin + Math.floor(Math.random() * Math.max(1, this.h - rh - margin * 2));
-    this.room = { x: rx, z: rz, w: Math.min(rw, this.w - margin * 2), h: Math.min(rh, this.h - margin * 2) };
+    const padW = Math.max(1, Math.floor((this.w - minSize) * 0.3));
+    const padH = Math.max(1, Math.floor((this.h - minSize) * 0.3));
+    const rw = minSize + Math.floor(Math.random() * padW);
+    const rh = minSize + Math.floor(Math.random() * padH);
+    const rx = this.x + Math.floor(Math.random() * Math.max(1, this.w - rw));
+    const rz = this.z + Math.floor(Math.random() * Math.max(1, this.h - rh));
+    this.room = { x: rx, z: rz, w: rw, h: rh };
   }
 
   getLeaves() {
@@ -80,15 +84,14 @@ class BSPNode {
 
   getRoom() {
     if (this.room) return this.room;
-    if (this.left) return this.left.getRoom();
-    if (this.right) return this.right.getRoom();
+    if (this.left) { const r = this.left.getRoom(); if (r) return r; }
+    if (this.right) { const r = this.right.getRoom(); if (r) return r; }
     return null;
   }
 }
 
 function connectBSP(node, grid, gridW) {
   if (!node.left || !node.right) return;
-
   connectBSP(node.left, grid, gridW);
   connectBSP(node.right, grid, gridW);
 
@@ -101,7 +104,6 @@ function connectBSP(node, grid, gridW) {
   const bx = Math.floor(roomB.x + roomB.w / 2);
   const bz = Math.floor(roomB.z + roomB.h / 2);
 
-  // L-shaped corridor
   const corridorWidth = 2;
   if (Math.random() > 0.5) {
     carveHCorridor(grid, gridW, ax, bx, az, corridorWidth);
@@ -243,6 +245,47 @@ function createLantern(scene, x, z, mat, accentMat) {
   return g;
 }
 
+// Save shrine (glowing statue with light)
+function createSaveShrine(scene, x, z) {
+  const g = new THREE.Group();
+  g.userData.isSaveShrine = true;
+
+  const shrineMat = new THREE.MeshStandardMaterial({
+    color: 0xddcc88, roughness: 0.4, metalness: 0.3,
+    emissive: 0xffcc44, emissiveIntensity: 0.8,
+  });
+
+  // Base pedestal
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 0.3, 8), shrineMat);
+  base.position.y = 0.15;
+  g.add(base);
+  // Main statue body
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.2, 6), shrineMat);
+  body.position.y = 0.9;
+  g.add(body);
+  // Head (Buddha-like)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), shrineMat);
+  head.position.y = 1.6;
+  g.add(head);
+  // Halo ring
+  const haloMat = new THREE.MeshStandardMaterial({
+    color: 0xffdd66, emissive: 0xffaa00, emissiveIntensity: 2.0,
+    transparent: true, opacity: 0.6,
+  });
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.03, 8, 24), haloMat);
+  halo.position.y = 1.7;
+  g.add(halo);
+
+  // Save shrine light
+  const shrineLight = new THREE.PointLight(0xffcc44, 3.0, 12, 1.5);
+  shrineLight.position.y = 1.5;
+  g.add(shrineLight);
+
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
 // ===== MAIN DUNGEON CLASS =====
 
 export class ProceduralDungeon {
@@ -255,6 +298,8 @@ export class ProceduralDungeon {
     this.spawnPoints = [];
     this.playerSpawn = new THREE.Vector3(0, 1.6, 0);
     this.cellSize = 2;
+    this.candleLights = []; // for flicker updates
+    this.saveShrines = []; // save shrine positions
   }
 
   clear() {
@@ -265,11 +310,17 @@ export class ProceduralDungeon {
         if (c.material && c.material.dispose) c.material.dispose();
       });
     }
+    // Remove candle lights
+    for (const cl of this.candleLights) {
+      this.scene.remove(cl);
+    }
     this.meshes = [];
     this.colliders = [];
     this.materials = [];
     this.rooms = [];
     this.spawnPoints = [];
+    this.candleLights = [];
+    this.saveShrines = [];
   }
 
   generate(chapter, seed) {
@@ -313,26 +364,28 @@ export class ProceduralDungeon {
     // Connect rooms
     connectBSP(root, grid, gridW);
 
-    // Create materials
-    const wallMat = createEchoMaterial(biome.wallColor);
-    const floorMat = createEchoMaterial(biome.floorColor);
-    const ceilMat = createEchoMaterial(biome.ceilingColor);
-    const propMat = createEchoMaterial(biome.propColor);
-    const accentMat = createEchoMaterial(biome.accentColor);
+    // Create materials (MeshStandardMaterial now)
+    const wallMat = createDungeonMaterial(biome.wallColor);
+    const floorMat = createDungeonMaterial(biome.floorColor, { roughness: 0.95 });
+    const ceilMat = createDungeonMaterial(biome.ceilingColor);
+    const propMat = createDungeonMaterial(biome.propColor);
+    const accentMat = createDungeonMaterial(biome.accentColor, { metalness: 0.15 });
     this.materials.push(wallMat, floorMat, ceilMat, propMat, accentMat);
 
     // Build 3D geometry
     this.buildFloorAndCeiling(grid, gridW, gridH, floorMat, ceilMat);
     this.buildWalls(grid, gridW, gridH, wallMat);
     this.placeProps(biome, propMat, accentMat);
+    this.placeCandles(biome);
+    this.placeSaveShrines();
 
     // Player spawn at first room center
     if (this.rooms.length > 0) {
       this.playerSpawn.set(this.rooms[0].cx, 1.6, this.rooms[0].cz);
     }
 
-    // Enemy spawn points in rooms (skip first room = player spawn)
-    for (let i = 1; i < this.rooms.length; i++) {
+    // Enemy spawn points in rooms (skip first 2 rooms = player spawn + safe room)
+    for (let i = 2; i < this.rooms.length; i++) {
       this.spawnPoints.push(new THREE.Vector3(
         this.rooms[i].cx, 0, this.rooms[i].cz
       ));
@@ -346,6 +399,10 @@ export class ProceduralDungeon {
       playerSpawn: this.playerSpawn,
       biome: biome,
       biomeId: biomeId,
+      saveShrines: this.saveShrines,
+      grid: grid,
+      gridW: gridW,
+      gridH: gridH,
     };
   }
 
@@ -353,7 +410,6 @@ export class ProceduralDungeon {
     const cs = this.cellSize;
     const wallH = 3.5;
 
-    // Merge floor tiles into row-runs for fewer meshes
     for (let z = 0; z < gridH; z++) {
       let runStart = -1;
       for (let x = 0; x <= gridW; x++) {
@@ -362,13 +418,12 @@ export class ProceduralDungeon {
           runStart = x;
         } else if (!isFloor && runStart !== -1) {
           const runLen = x - runStart;
-          // Floor
           const fGeo = new THREE.BoxGeometry(runLen * cs, 0.2, cs);
           const floor = new THREE.Mesh(fGeo, floorMat);
           floor.position.set((runStart + runLen / 2) * cs, -0.1, (z + 0.5) * cs);
+          floor.receiveShadow = true;
           this.scene.add(floor);
           this.meshes.push(floor);
-          // Ceiling
           const cGeo = new THREE.BoxGeometry(runLen * cs, 0.15, cs);
           const ceil = new THREE.Mesh(cGeo, ceilMat);
           ceil.position.set((runStart + runLen / 2) * cs, wallH, (z + 0.5) * cs);
@@ -385,8 +440,6 @@ export class ProceduralDungeon {
     const wallH = 3.5;
     const wallT = 0.25;
 
-    // Collect wall edges and merge into segments
-    // Horizontal walls (along X axis)
     for (let z = 0; z < gridH; z++) {
       let runStart = -1;
       for (let x = 0; x <= gridW; x++) {
@@ -399,10 +452,11 @@ export class ProceduralDungeon {
         } else if (!needWall && runStart !== -1) {
           const len = x - runStart;
           const wall = new THREE.Mesh(
-            new THREE.BoxGeometry(len * cs, wallH, wallT),
-            wallMat
+            new THREE.BoxGeometry(len * cs, wallH, wallT), wallMat
           );
           wall.position.set((runStart + len / 2) * cs, wallH / 2, z * cs);
+          wall.castShadow = true;
+          wall.receiveShadow = true;
           this.scene.add(wall);
           this.meshes.push(wall);
           wall.updateMatrixWorld();
@@ -412,7 +466,6 @@ export class ProceduralDungeon {
       }
     }
 
-    // Vertical walls (along Z axis)
     for (let x = 0; x < gridW; x++) {
       let runStart = -1;
       for (let z = 0; z <= gridH; z++) {
@@ -425,10 +478,11 @@ export class ProceduralDungeon {
         } else if (!needWall && runStart !== -1) {
           const len = z - runStart;
           const wall = new THREE.Mesh(
-            new THREE.BoxGeometry(wallT, wallH, len * cs),
-            wallMat
+            new THREE.BoxGeometry(wallT, wallH, len * cs), wallMat
           );
           wall.position.set(x * cs, wallH / 2, (runStart + len / 2) * cs);
+          wall.castShadow = true;
+          wall.receiveShadow = true;
           this.scene.add(wall);
           this.meshes.push(wall);
           wall.updateMatrixWorld();
@@ -451,7 +505,6 @@ export class ProceduralDungeon {
 
     for (let i = 0; i < this.rooms.length; i++) {
       const room = this.rooms[i];
-      // Props per room: 3-8 depending on room size
       const area = room.w * room.h;
       const numProps = Math.min(8, Math.max(3, Math.floor(area / 20)));
 
@@ -462,7 +515,6 @@ export class ProceduralDungeon {
         const prop = creator(this.scene, px, pz);
         this.meshes.push(prop);
 
-        // Add collider for larger props
         if (prop.children.length > 2) {
           this.colliders.push(new THREE.Box3().setFromCenterAndSize(
             new THREE.Vector3(px, 1, pz),
@@ -470,6 +522,90 @@ export class ProceduralDungeon {
           ));
         }
       }
+    }
+  }
+
+  // Place flickering candle lights throughout rooms
+  placeCandles(biome) {
+    const candleColor = biome.candleColor || 0xffaa44;
+    const candleIntensity = biome.candleIntensity || 1.5;
+
+    for (let i = 0; i < this.rooms.length; i++) {
+      const room = this.rooms[i];
+      const area = room.w * room.h;
+      const numCandles = Math.min(4, Math.max(1, Math.floor(area / 30)));
+
+      for (let c = 0; c < numCandles; c++) {
+        const cx = room.x + 1.5 + Math.random() * (room.w - 3);
+        const cz = room.z + 1.5 + Math.random() * (room.h - 3);
+
+        // Visual candle mesh
+        const candleGroup = new THREE.Group();
+        const candleMat = new THREE.MeshStandardMaterial({
+          color: 0xddd8c0, roughness: 0.8, metalness: 0.0,
+        });
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.25, 6), candleMat);
+        stick.position.y = 0.125;
+        candleGroup.add(stick);
+
+        // Flame
+        const flameMat = new THREE.MeshStandardMaterial({
+          color: candleColor, emissive: candleColor, emissiveIntensity: 3.0,
+          transparent: true, opacity: 0.9,
+        });
+        const flame = new THREE.Mesh(new THREE.SphereGeometry(0.04, 4, 4), flameMat);
+        flame.scale.set(0.7, 1.5, 0.7);
+        flame.position.y = 0.3;
+        candleGroup.add(flame);
+
+        candleGroup.position.set(cx, 0, cz);
+        this.scene.add(candleGroup);
+        this.meshes.push(candleGroup);
+
+        // Point light for the candle
+        const light = new THREE.PointLight(candleColor, candleIntensity, 8, 2);
+        light.position.set(cx, 1.2, cz);
+        light.userData.baseIntensity = candleIntensity;
+        light.userData.flickerPhase = Math.random() * Math.PI * 2;
+        this.scene.add(light);
+        this.candleLights.push(light);
+      }
+    }
+  }
+
+  // Place save shrines in safe rooms (every 3rd room, and first room)
+  placeSaveShrines() {
+    if (this.rooms.length === 0) return;
+
+    // Always one in the spawn room
+    const spawnRoom = this.rooms[0];
+    const shrine0 = createSaveShrine(this.scene, spawnRoom.cx + 2, spawnRoom.cz);
+    this.meshes.push(shrine0);
+    this.saveShrines.push({
+      position: new THREE.Vector3(spawnRoom.cx + 2, 0, spawnRoom.cz),
+      mesh: shrine0,
+    });
+
+    // Additional shrines every ~3 rooms
+    for (let i = 3; i < this.rooms.length; i += 3) {
+      const room = this.rooms[i];
+      const shrine = createSaveShrine(this.scene, room.cx, room.cz);
+      this.meshes.push(shrine);
+      this.saveShrines.push({
+        position: new THREE.Vector3(room.cx, 0, room.cz),
+        mesh: shrine,
+      });
+    }
+  }
+
+  // Update candle flicker — call each frame
+  updateCandles(dt, elapsed) {
+    for (const light of this.candleLights) {
+      const phase = light.userData.flickerPhase;
+      const flicker = 1.0 + Math.sin(elapsed * 8 + phase) * 0.15
+        + Math.sin(elapsed * 13 + phase * 2.7) * 0.1
+        + Math.sin(elapsed * 23 + phase * 0.3) * 0.05;
+      light.intensity = light.userData.baseIntensity * Math.max(0.5, flicker);
     }
   }
 }

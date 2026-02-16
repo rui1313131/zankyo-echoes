@@ -452,6 +452,49 @@ export class AudioManager {
     }
   }
 
+  // Pain gasp — plays when player takes damage
+  playPainGasp() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+
+    // Breathy gasp (filtered noise)
+    const dur = 0.35;
+    const bufSize = this.ctx.sampleRate * dur;
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const t = i / this.ctx.sampleRate;
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 6) * 0.8;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.Q.setValueAtTime(2, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + dur);
+
+    // Low grunt undertone
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, now);
+    osc.frequency.exponentialRampToValueAtTime(60, now + 0.25);
+    og.gain.setValueAtTime(0.12, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
   dispose() {
     if (this.whisperInterval) clearInterval(this.whisperInterval);
     if (this.drone) this.drone.stop();

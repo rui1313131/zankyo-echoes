@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createEchoMaterial } from '../shaders/echolocation.js';
+import { createEnemyMaterial } from '../shaders/echolocation.js';
 
 // ===== ENEMY TYPE DEFINITIONS (20+ types) =====
 export const ENEMY_TYPES = {
@@ -134,20 +134,18 @@ export const ENEMY_TYPES = {
   },
 };
 
-// Build mesh based on enemy category
+// Build mesh based on enemy category — using MeshStandardMaterial
 export function buildEnemyMesh(typeDef) {
   const group = new THREE.Group();
-  const mat = createEchoMaterial(typeDef.color);
+  const mat = createEnemyMaterial(typeDef.color);
   const matArr = [mat];
 
   switch (typeDef.category) {
     case 'stalker': {
-      // Low, spider-like body
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 4), mat);
       body.scale.set(1, 0.5, 1.3);
       body.position.y = 0.3;
       group.add(body);
-      // Legs
       for (let i = 0; i < 4; i++) {
         const angle = (i / 4) * Math.PI * 2;
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 4), mat);
@@ -155,41 +153,52 @@ export function buildEnemyMesh(typeDef) {
         leg.rotation.z = Math.cos(angle) * 0.5;
         group.add(leg);
       }
+      // Glowing eyes
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive: 0xff0000, emissiveIntensity: 3.0 });
+      matArr.push(eyeMat);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 4, 4), eyeMat);
+        eye.position.set(side * 0.08, 0.35, -0.25);
+        group.add(eye);
+      }
       break;
     }
     case 'tank': {
-      // Large armored humanoid
       const torso = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 0.6), mat);
       torso.position.y = 1.4;
       group.add(torso);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), mat);
       head.position.y = 2.2;
       group.add(head);
-      // Shoulder armor
       for (const side of [-1, 1]) {
         const pad = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.5), mat);
         pad.position.set(side * 0.6, 1.8, 0);
         group.add(pad);
       }
-      // Legs
       for (const side of [-1, 1]) {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 1.0, 6), mat);
         leg.position.set(side * 0.25, 0.5, 0);
         group.add(leg);
       }
+      // Glowing eyes
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff3300, emissive: 0xff3300, emissiveIntensity: 2.0 });
+      matArr.push(eyeMat);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 4, 4), eyeMat);
+        eye.position.set(side * 0.1, 2.25, -0.2);
+        group.add(eye);
+      }
       break;
     }
     case 'caster': {
-      // Floating ethereal form
       const core = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), mat);
       core.position.y = 1.5;
       group.add(core);
-      // Trailing robes
       const robe = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1.5, 6), mat);
       robe.position.y = 0.6;
       group.add(robe);
-      // Orbiting particles (represented by small spheres)
-      const orbMat = createEchoMaterial(typeDef.color + 0x222222);
+      const orbMat = createEnemyMaterial(typeDef.color + 0x222222);
+      orbMat.emissiveIntensity = 2.0;
       matArr.push(orbMat);
       for (let i = 0; i < 3; i++) {
         const orb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 4, 4), orbMat);
@@ -201,31 +210,35 @@ export function buildEnemyMesh(typeDef) {
       break;
     }
     case 'elite': {
-      // Imposing large figure
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 2.0, 8), mat);
       body.position.y = 1.2;
       group.add(body);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 6, 6), mat);
       head.position.y = 2.4;
       group.add(head);
-      // Horns
       for (const side of [-1, 1]) {
         const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.4, 4), mat);
         horn.position.set(side * 0.2, 2.7, 0);
         horn.rotation.z = side * 0.3;
         group.add(horn);
       }
-      // Arms
       for (const side of [-1, 1]) {
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 1.2, 4), mat);
         arm.position.set(side * 0.55, 1.5, 0);
         arm.rotation.z = side * 0.2;
         group.add(arm);
       }
+      // Glowing eyes
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xffff00, emissiveIntensity: 3.0 });
+      matArr.push(eyeMat);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 4, 4), eyeMat);
+        eye.position.set(side * 0.12, 2.5, -0.2);
+        group.add(eye);
+      }
       break;
     }
     case 'special': {
-      // Unique shapes per special
       const core = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), mat);
       core.position.y = 1.0;
       group.add(core);
@@ -235,14 +248,12 @@ export function buildEnemyMesh(typeDef) {
       break;
     }
     case 'boss': {
-      // Massive multi-part boss
       const core = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 10), mat);
       core.position.y = 2.0;
       group.add(core);
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 2.5, 8), mat);
       body.position.y = 1.0;
       group.add(body);
-      // Crown/horns
       for (let i = 0; i < 5; i++) {
         const angle = (i / 5) * Math.PI * 2;
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.8, 4), mat);
@@ -250,12 +261,19 @@ export function buildEnemyMesh(typeDef) {
         spike.rotation.z = Math.cos(angle) * 0.3;
         group.add(spike);
       }
-      // Arms
       for (const side of [-1, 1]) {
         const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.08, 1.8, 6), mat);
         arm.position.set(side * 0.9, 1.8, 0);
         arm.rotation.z = side * 0.4;
         group.add(arm);
+      }
+      // Boss eyes — big and menacing
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff00ff, emissive: 0xff00ff, emissiveIntensity: 4.0 });
+      matArr.push(eyeMat);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), eyeMat);
+        eye.position.set(side * 0.2, 2.15, -0.4);
+        group.add(eye);
       }
       break;
     }

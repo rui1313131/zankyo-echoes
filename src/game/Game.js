@@ -3,11 +3,9 @@ import { Renderer } from '../engine/Renderer.js';
 import { Camera } from '../engine/Camera.js';
 import { InputManager } from '../engine/InputManager.js';
 import { PlayerController } from '../engine/PlayerController.js';
-import { EcholocationSystem } from '../engine/EcholocationSystem.js';
 import { ProceduralDungeon, getBiomeForChapter, getBiomeData } from './ProceduralDungeon.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { PostProcessing } from './PostProcessing.js';
-import { updateEchoMaterials } from '../shaders/echolocation.js';
 import { Combat } from './Combat.js';
 import { WaveManager } from './WaveManager.js';
 import { LootSystem } from './Loot.js';
@@ -16,6 +14,54 @@ import { SkillTree } from './SkillTree.js';
 import { rollEquipmentDrop, getEquipmentStatSummary, getRarityColor, getSlots } from './Equipment.js';
 import { SaveSystem } from './SaveSystem.js';
 
+// i18n strings
+const LANG = {
+  en: {
+    pulse: 'F — FLASHLIGHT',
+    heal: 'Q — HEAL',
+    manaKey: 'R — MANA',
+    flashlightOn: 'FLASHLIGHT ON',
+    flashlightOff: 'FLASHLIGHT OFF',
+    saved: 'SAVED',
+    objective: 'Current Objective',
+    clearWave: 'Clear Wave',
+    defeatBoss: 'Defeat the Boss',
+    findKey: 'Find the Key',
+    gameOver: 'YOU DIED',
+    respawnMsg: 'Loading last save point...',
+    controls: 'WASD — Move | Shift — Sprint | Mouse — Look',
+    controlsMore: 'F — Flashlight | K — Skills | M — Map | Tab — Shop',
+    settingsTitle: 'SETTINGS & HELP',
+    howToPlay: 'HOW TO PLAY',
+    language: 'Language',
+    close: 'CLOSE',
+    saveShrine: 'PRESS E — SAVE AT SHRINE',
+    invincible: 'INVINCIBLE',
+  },
+  jp: {
+    pulse: 'F — 懐中電灯',
+    heal: 'Q — 回復',
+    manaKey: 'R — マナ',
+    flashlightOn: '懐中電灯 ON',
+    flashlightOff: '懐中電灯 OFF',
+    saved: 'セーブ完了',
+    objective: '現在の目標',
+    clearWave: 'ウェーブクリア',
+    defeatBoss: 'ボスを倒せ',
+    findKey: '鍵を探せ',
+    gameOver: '死亡',
+    respawnMsg: '最後のセーブポイントから再開...',
+    controls: 'WASD — 移動 | Shift — ダッシュ | マウス — 視点',
+    controlsMore: 'F — 懐中電灯 | K — スキル | M — マップ | Tab — ショップ',
+    settingsTitle: '設定 & ヘルプ',
+    howToPlay: '遊び方',
+    language: '言語',
+    close: '閉じる',
+    saveShrine: 'E — 神社でセーブ',
+    invincible: '無敵',
+  },
+};
+
 export class Game {
   constructor() {
     this.renderer = null;
@@ -23,7 +69,6 @@ export class Game {
     this.input = null;
     this.player = null;
     this.scene = null;
-    this.echolocation = null;
     this.audio = null;
     this.postProcessing = null;
     this.combat = null;
@@ -41,6 +86,8 @@ export class Game {
     this.fearLevel = 0;
     this.gameOver = false; this.gameWon = false;
     this.shopOpen = false;
+    this.mapOpen = false;
+    this.settingsOpen = false;
     this.playTime = 0;
 
     // Equipment
@@ -53,21 +100,47 @@ export class Game {
     this.ghostPresenceTimer = 0;
     this.saveIndicatorTimer = 0;
 
-    this.allMaterials = [];
-    this.ambientLight = null;
+    // Flashlight
+    this.flashlightOn = true;
     this.flashlight = null;
+    this.flashlightArm = null;
+    this.ambientLight = null;
+
+    // iFrames
+    this.invincibleTimer = 0;
+    this.invincibleDuration = 1.0;
+
+    // Save shrine proximity
+    this.nearShrine = false;
+    this.lastSaveData = null; // for death respawn
+
+    // Dungeon data cache
+    this.dungeonData = null;
+
+    // Minimap
+    this.minimapCanvas = null;
+    this.minimapCtx = null;
+
+    // Language
+    this.lang = 'en';
+
+    // Jumpscare overlay
+    this.jumpscareTimer = 0;
+
+    this.allMaterials = [];
   }
+
+  t(key) { return LANG[this.lang][key] || key; }
 
   async init() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x000000);
-    this.scene.fog = new THREE.FogExp2(0x000000, 0.01);
+    this.scene.background = new THREE.Color(0x020204);
+    this.scene.fog = new THREE.FogExp2(0x020204, 0.012);
 
     this.renderer = new Renderer();
     this.camera = new Camera();
     this.input = new InputManager();
     this.player = new PlayerController(this.camera, this.input);
-    this.echolocation = new EcholocationSystem(this.scene);
 
     this.audio = new AudioManager();
     await this.audio.init();
@@ -78,17 +151,23 @@ export class Game {
     this.skillTree = new SkillTree();
     this.dungeon = new ProceduralDungeon(this.scene);
 
-    // Ambient light
-    this.ambientLight = new THREE.AmbientLight(0x1a1a2a, 0.7);
+    // Ambient light — low but present
+    this.ambientLight = new THREE.AmbientLight(0x1a1a2e, 0.4);
     this.scene.add(this.ambientLight);
 
-    // Flashlight
-    this.flashlight = new THREE.SpotLight(0xffffff, 5.0, 35, Math.PI / 4, 0.4, 1.5);
-    this.flashlight.position.set(0, 0, 0);
+    // Flashlight (SpotLight attached to camera)
+    this.flashlight = new THREE.SpotLight(0xffeedd, 6.0, 30, Math.PI / 5, 0.5, 1.5);
+    this.flashlight.position.set(0.3, -0.2, 0);
+    this.flashlight.castShadow = true;
+    this.flashlight.shadow.mapSize.set(512, 512);
     this.flashlight.target = new THREE.Object3D();
     this.camera.threeCamera.add(this.flashlight);
     this.camera.threeCamera.add(this.flashlight.target);
     this.flashlight.target.position.set(0, 0, -1);
+
+    // 3D Arm + Flashlight model (bottom-right of screen)
+    this.createFlashlightModel();
+
     this.scene.add(this.camera.threeCamera);
 
     // Post processing
@@ -96,12 +175,18 @@ export class Game {
       this.renderer.threeRenderer, this.scene, this.camera.threeCamera
     );
 
+    // Minimap canvas
+    this.minimapCanvas = document.getElementById('minimap-canvas');
+    if (this.minimapCanvas) {
+      this.minimapCtx = this.minimapCanvas.getContext('2d');
+    }
+
     this.buildElementBar();
     this.setupKeyBindings();
     this.setupUIEvents();
 
     this.renderer.domElement.addEventListener('click', () => {
-      if (this.running && !this.gameOver && !this.gameWon && !this.shopOpen) {
+      if (this.running && !this.gameOver && !this.gameWon && !this.shopOpen && !this.mapOpen && !this.settingsOpen) {
         this.input.requestPointerLock(this.renderer.domElement);
       }
     });
@@ -110,6 +195,44 @@ export class Game {
     if (SaveSystem.hasSave()) {
       this.showContinuePrompt();
     }
+  }
+
+  createFlashlightModel() {
+    const armGroup = new THREE.Group();
+
+    // Arm (cylinder, skin color)
+    const armMat = new THREE.MeshStandardMaterial({ color: 0xd4a574, roughness: 0.8 });
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.5, 8), armMat);
+    arm.rotation.x = Math.PI / 2.5;
+    arm.rotation.z = -0.3;
+    arm.position.set(0, -0.12, -0.25);
+    armGroup.add(arm);
+
+    // Hand
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), armMat);
+    hand.position.set(0, -0.04, -0.45);
+    armGroup.add(hand);
+
+    // Flashlight body (dark cylinder)
+    const flMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.3, metalness: 0.7 });
+    const flBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.25, 8), flMat);
+    flBody.rotation.x = Math.PI / 2;
+    flBody.position.set(0, 0.0, -0.55);
+    armGroup.add(flBody);
+
+    // Flashlight lens (glowing)
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: 0xffeecc, emissive: 0xffcc88, emissiveIntensity: 2.0,
+    });
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.028, 8), lensMat);
+    lens.position.set(0, 0.0, -0.68);
+    armGroup.add(lens);
+    this.flashlightLensMat = lensMat;
+
+    // Position the whole arm in bottom-right of camera view
+    armGroup.position.set(0.25, -0.22, -0.3);
+    this.camera.threeCamera.add(armGroup);
+    this.flashlightArm = armGroup;
   }
 
   showContinuePrompt() {
@@ -156,7 +279,7 @@ export class Game {
 
   saveGame() {
     const inv = this.loot.getInventory();
-    SaveSystem.save({
+    const saveData = {
       chapter: this.waveManager.currentChapter + 1,
       hp: this.hp, maxHp: this.maxHp,
       mana: this.mana, maxMana: this.maxMana,
@@ -168,28 +291,56 @@ export class Game {
       combatStats: this.combat.stats,
       totalKills: this.waveManager.totalKills,
       playTime: this.playTime,
-    });
+    };
+    SaveSystem.save(saveData);
+    this.lastSaveData = JSON.parse(JSON.stringify(saveData));
     this.saveIndicatorTimer = 2;
   }
 
   setupKeyBindings() {
     window.addEventListener('keydown', (e) => {
       if (this.gameOver || this.gameWon) return;
+
+      // Close overlays
+      if (this.mapOpen && (e.key === 'm' || e.key === 'M' || e.key === 'Escape')) {
+        this.closeMap(); return;
+      }
+      if (this.settingsOpen && (e.key === 'Escape' || e.key === 'h' || e.key === 'H')) {
+        this.closeSettings(); return;
+      }
       if (this.shopOpen) {
-        if (e.key === 'Tab' || e.key === 'Escape') { e.preventDefault(); this.closeShop(); }
+        if (e.key === 'Tab' || e.key === 'Escape' || e.key === 'k' || e.key === 'K') {
+          e.preventDefault(); this.closeShop();
+        }
         return;
       }
 
+      // F — Flashlight toggle
+      if (e.key === 'f' || e.key === 'F') {
+        this.toggleFlashlight();
+      }
+
+      // M — Map
+      if (e.key === 'm' || e.key === 'M') {
+        this.openMap();
+      }
+
+      // H — Settings/Help
+      if (e.key === 'h' || e.key === 'H') {
+        this.openSettings();
+      }
+
+      // K — Shop/Skills
+      if (e.key === 'k' || e.key === 'K') {
+        this.openShop();
+      }
+
+      // Element keys
       if (e.key >= '1' && e.key <= '5') {
         if (this.combat.selectElement(e.key)) this.updateElementBar();
       }
       if (e.key === 'q' || e.key === 'Q') this.useConsumable('health_charm');
       if (e.key === 'r' || e.key === 'R') this.useConsumable('mana_incense');
-
-      if (e.key === 'k' || e.key === 'K') {
-        if (this.shopOpen) { this.closeShop(); }
-        else { this.openShop(); }
-      }
 
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -201,24 +352,91 @@ export class Game {
   setupUIEvents() {
     document.getElementById('shop-close')?.addEventListener('click', () => this.closeShop());
     document.getElementById('next-chapter-btn')?.addEventListener('click', () => this.advanceChapter());
+    document.getElementById('map-close-btn')?.addEventListener('click', () => this.closeMap());
+    document.getElementById('settings-close-btn')?.addEventListener('click', () => this.closeSettings());
+    document.getElementById('lang-toggle')?.addEventListener('click', () => {
+      this.lang = this.lang === 'en' ? 'jp' : 'en';
+      document.getElementById('lang-toggle').textContent = this.lang === 'en' ? '日本語' : 'English';
+      this.updateSettingsContent();
+    });
+    document.getElementById('respawn-btn')?.addEventListener('click', () => this.respawnFromSave());
   }
 
-  generateDungeon(chapter) {
-    const dungeonData = this.dungeon.generate(chapter);
-    this.player.setColliders(dungeonData.colliders);
-    this.allMaterials = [...dungeonData.materials];
-    this.player.position.copy(dungeonData.playerSpawn);
+  // === FLASHLIGHT ===
+  toggleFlashlight() {
+    this.flashlightOn = !this.flashlightOn;
+    this.flashlight.visible = this.flashlightOn;
+    if (this.flashlightLensMat) {
+      this.flashlightLensMat.emissiveIntensity = this.flashlightOn ? 2.0 : 0.0;
+    }
+  }
 
-    // Apply biome atmosphere
-    const biome = dungeonData.biome;
+  // === MAP ===
+  openMap() {
+    this.mapOpen = true;
+    document.exitPointerLock();
+    document.getElementById('map-overlay').style.display = 'flex';
+    this.drawFullMap();
+  }
+
+  closeMap() {
+    this.mapOpen = false;
+    document.getElementById('map-overlay').style.display = 'none';
+    if (this.running && !this.shopOpen && !this.settingsOpen) {
+      this.input.requestPointerLock(this.renderer.domElement);
+    }
+  }
+
+  // === SETTINGS ===
+  openSettings() {
+    this.settingsOpen = true;
+    document.exitPointerLock();
+    document.getElementById('settings-overlay').style.display = 'flex';
+    this.updateSettingsContent();
+  }
+
+  closeSettings() {
+    this.settingsOpen = false;
+    document.getElementById('settings-overlay').style.display = 'none';
+    if (this.running && !this.shopOpen && !this.mapOpen) {
+      this.input.requestPointerLock(this.renderer.domElement);
+    }
+  }
+
+  updateSettingsContent() {
+    const el = document.getElementById('settings-content');
+    if (!el) return;
+    el.innerHTML = `
+      <h3>${this.t('howToPlay')}</h3>
+      <div class="help-section">
+        <p>${this.t('controls')}</p>
+        <p>${this.t('controlsMore')}</p>
+        <p>1-5 — Element Select | Click — Cast | E — Interact</p>
+      </div>
+      <h3>${this.t('language')}</h3>
+      <button id="lang-toggle" class="lang-btn">${this.lang === 'en' ? '日本語' : 'English'}</button>
+    `;
+    document.getElementById('lang-toggle')?.addEventListener('click', () => {
+      this.lang = this.lang === 'en' ? 'jp' : 'en';
+      this.updateSettingsContent();
+    });
+  }
+
+  // === DUNGEON GENERATION ===
+  generateDungeon(chapter) {
+    this.dungeonData = this.dungeon.generate(chapter);
+    this.player.setColliders(this.dungeonData.colliders);
+    this.allMaterials = [...this.dungeonData.materials];
+    this.player.position.copy(this.dungeonData.playerSpawn);
+
+    const biome = this.dungeonData.biome;
     this.scene.fog.color.set(biome.fogColor);
     this.scene.fog.density = biome.fogDensity;
     this.ambientLight.color.set(biome.ambientColor);
     this.ambientLight.intensity = biome.ambientIntensity;
 
-    // Set wave manager spawn points from dungeon rooms
-    this.waveManager.setSpawnPoints(dungeonData.spawnPoints);
-    this.waveManager.setArenaBounds(dungeonData.rooms);
+    this.waveManager.setSpawnPoints(this.dungeonData.spawnPoints);
+    this.waveManager.setArenaBounds(this.dungeonData.rooms);
   }
 
   start(fromChapter) {
@@ -234,6 +452,7 @@ export class Game {
     this.applySkillEffects();
     this.applyEquipmentEffects();
     this.buildElementBar();
+    this.saveGame(); // Auto-save at start
 
     this.loop();
   }
@@ -264,15 +483,20 @@ export class Game {
     // Mana regen
     this.mana = Math.min(this.maxMana, this.mana + this.manaRegen * dt);
 
-    // Echolocation
-    if (this.input.consumePulse() && this.echolocation.canPulse()) {
-      if (this.echolocation.emitPulse(playerPos.clone())) {
-        this.audio.playPulse();
-        this.postProcessing.triggerPulseFlash();
-      }
+    // iFrames countdown
+    if (this.invincibleTimer > 0) this.invincibleTimer -= dt;
+
+    // Candle flicker
+    if (this.dungeon) this.dungeon.updateCandles(dt, elapsed);
+
+    // Save shrine proximity check
+    this.checkShrineProximity(playerPos);
+
+    // Shrine save (E key)
+    if (this.nearShrine && this.input.consumeInteract()) {
+      this.saveGame();
+      this.audio.playCollect();
     }
-    this.echolocation.update(dt);
-    updateEchoMaterials(this.allMaterials, this.echolocation.getPulseData(), elapsed);
 
     // Combat casting
     if (this.input.mouseDown && this.combat.canCast()) {
@@ -289,6 +513,20 @@ export class Game {
     this.waveManager.update(dt, playerPos);
 
     const aliveEnemies = this.waveManager.getAliveEnemies();
+
+    // Update enemies with camera data for Weeping Angel behavior
+    const camPos = cam.position.clone();
+    const camDir = fwd.clone();
+    for (const enemy of aliveEnemies) {
+      enemy.update(dt, playerPos, camPos, camDir);
+
+      // Check jumpscares
+      const distToPlayer = enemy.position.distanceTo(playerPos);
+      if (enemy.shouldJumpscare(distToPlayer)) {
+        this.triggerJumpscare(enemy);
+      }
+    }
+
     this.combat.update(dt, aliveEnemies);
     this.processEnemyDeaths(aliveEnemies);
     this.processEnemyAttacks(aliveEnemies, playerPos);
@@ -303,6 +541,7 @@ export class Game {
 
     this.handleWaveState(prevState);
     this.updateHUD();
+    this.updateMinimap();
 
     // Footsteps
     if (this.input.isMoving) {
@@ -325,10 +564,49 @@ export class Game {
     this.updateEnemyAudio(dt, aliveEnemies, playerPos);
     if (this.postProcessing) this.postProcessing.setFear(this.fearLevel);
 
+    // Jumpscare timer
+    if (this.jumpscareTimer > 0) {
+      this.jumpscareTimer -= dt;
+      if (this.jumpscareTimer <= 0) {
+        document.getElementById('jumpscare-overlay').style.display = 'none';
+      }
+    }
+
     // Save indicator
     if (this.saveIndicatorTimer > 0) this.saveIndicatorTimer -= dt;
 
     if (this.hp <= 0) this.triggerGameOver();
+  }
+
+  // === SAVE SHRINE PROXIMITY ===
+  checkShrineProximity(playerPos) {
+    this.nearShrine = false;
+    if (!this.dungeonData || !this.dungeonData.saveShrines) return;
+    for (const shrine of this.dungeonData.saveShrines) {
+      const dist = playerPos.distanceTo(shrine.position);
+      if (dist < 3.0) {
+        this.nearShrine = true;
+        break;
+      }
+    }
+    const el = document.getElementById('shrine-prompt');
+    if (el) {
+      el.style.display = this.nearShrine ? 'block' : 'none';
+      el.textContent = this.t('saveShrine');
+    }
+  }
+
+  // === JUMPSCARE ===
+  triggerJumpscare(enemy) {
+    enemy.triggerJumpscare();
+    this.audio.playJumpScare();
+    this.jumpscareTimer = 0.8;
+    const overlay = document.getElementById('jumpscare-overlay');
+    if (overlay) {
+      overlay.style.display = 'flex';
+    }
+    // Shake camera
+    if (this.postProcessing) this.postProcessing.triggerPulseFlash();
   }
 
   processEnemyDeaths() {
@@ -338,7 +616,6 @@ export class Game {
         enemy._deathProcessed = true;
         this.waveManager.onEnemyKilled();
 
-        // Loot & equipment drops
         this.loot.spawnLoot(enemy.position, enemy.lootChance, enemy.xpValue);
         const equipDrop = rollEquipmentDrop(
           this.waveManager.currentChapter + 1, enemy.lootChance
@@ -348,10 +625,8 @@ export class Game {
           this.addKillFeed(`[${equipDrop.rarity}] ${equipDrop.name}`);
         }
 
-        // Karma from kills
         this.skillTree.addKarma(Math.round(enemy.xpValue * 0.5));
 
-        // Life on kill
         if (effects.lifeOnKill) {
           this.hp = Math.min(this.maxHp, this.hp + effects.lifeOnKill);
         }
@@ -424,19 +699,14 @@ export class Game {
     const bossContainer = document.getElementById('boss-hp-container');
     const completeOverlay = document.getElementById('chapter-complete-overlay');
 
-    // Chapter intro
     if (state === 'chapter_intro') {
       const ch = this.waveManager.getChapterData();
       if (ch) {
         chapterOverlay.querySelector('.chapter-number').textContent = `CHAPTER ${ch.id}`;
         chapterOverlay.querySelector('.chapter-title').textContent = ch.title;
         chapterOverlay.querySelector('.chapter-subtitle').textContent = ch.subtitle;
-        chapterOverlay.querySelector('.chapter-desc').textContent = ch.description;
-        // Show biome name
-        const biomeId = getBiomeForChapter(ch.id);
-        const biome = getBiomeData(biomeId);
         chapterOverlay.querySelector('.chapter-desc').textContent =
-          ch.description + '\n— ' + biome.name + ' —';
+          ch.description + '\n— ' + getBiomeData(getBiomeForChapter(ch.id)).name + ' —';
         chapterOverlay.style.display = 'flex';
       }
     } else if (state === 'boss_intro') {
@@ -449,12 +719,10 @@ export class Game {
       chapterOverlay.style.display = 'none';
     }
 
-    // Shop auto-open
     if (state === 'shop' && prevState !== 'shop' && !this.shopOpen) {
       this.openShop();
     }
 
-    // Boss HP bar
     if (state === 'boss_active') {
       const boss = this.waveManager.getBoss();
       if (boss) {
@@ -466,7 +734,6 @@ export class Game {
       bossContainer.style.display = 'none';
     }
 
-    // Chapter complete
     if (state === 'chapter_complete') {
       const info = this.waveManager.getState();
       document.getElementById('chapter-stats').innerHTML =
@@ -484,10 +751,20 @@ export class Game {
   }
 
   takeDamage(amount) {
+    // iFrame check
+    if (this.invincibleTimer > 0) return;
+
     this.hp = Math.max(0, this.hp - amount);
+    this.invincibleTimer = this.invincibleDuration;
+
+    // Red blood flash
     const flash = document.getElementById('damage-flash');
-    flash.style.background = 'rgba(80,0,0,0.5)';
-    setTimeout(() => { flash.style.background = 'rgba(80,0,0,0)'; }, 200);
+    flash.style.background = 'radial-gradient(ellipse at center, rgba(120,0,0,0.6) 0%, rgba(180,0,0,0.8) 100%)';
+    flash.style.opacity = '1';
+    setTimeout(() => { flash.style.opacity = '0'; }, 300);
+
+    // Pain gasp
+    this.audio.playPainGasp();
   }
 
   useConsumable(id) {
@@ -547,11 +824,157 @@ export class Game {
   equipItem(item) {
     const old = this.equipped[item.slot];
     this.equipped[item.slot] = item;
-    // Remove from bag
     const idx = this.equipmentBag.indexOf(item);
     if (idx !== -1) this.equipmentBag.splice(idx, 1);
-    // Put old back in bag
     if (old) this.equipmentBag.push(old);
+  }
+
+  // ===== MINIMAP =====
+  updateMinimap() {
+    if (!this.minimapCtx || !this.dungeonData) return;
+    const ctx = this.minimapCtx;
+    const canvas = this.minimapCanvas;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Background
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const rooms = this.dungeonData.rooms;
+    const playerPos = this.player.position;
+    const scale = 1.5;
+
+    // Draw rooms relative to player
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, w / 2 - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    for (const room of rooms) {
+      const rx = (room.cx - playerPos.x) * scale + w / 2;
+      const rz = (room.cz - playerPos.z) * scale + h / 2;
+      const rw = room.w * scale;
+      const rh = room.h * scale;
+      ctx.fillStyle = 'rgba(60,70,90,0.5)';
+      ctx.fillRect(rx - rw / 2, rz - rh / 2, rw, rh);
+      ctx.strokeStyle = 'rgba(100,120,150,0.6)';
+      ctx.strokeRect(rx - rw / 2, rz - rh / 2, rw, rh);
+    }
+
+    // Draw save shrines
+    if (this.dungeonData.saveShrines) {
+      for (const shrine of this.dungeonData.saveShrines) {
+        const sx = (shrine.position.x - playerPos.x) * scale + w / 2;
+        const sz = (shrine.position.z - playerPos.z) * scale + h / 2;
+        ctx.fillStyle = '#ffcc44';
+        ctx.beginPath();
+        ctx.arc(sx, sz, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Draw enemies
+    const enemies = this.waveManager.getAliveEnemies();
+    for (const enemy of enemies) {
+      const ex = (enemy.position.x - playerPos.x) * scale + w / 2;
+      const ez = (enemy.position.z - playerPos.z) * scale + h / 2;
+      ctx.fillStyle = '#ff3333';
+      ctx.beginPath();
+      ctx.arc(ex, ez, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player (center dot)
+    ctx.fillStyle = '#44ff44';
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Player direction indicator
+    const cam = this.camera.threeCamera;
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    ctx.strokeStyle = '#44ff44';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, h / 2);
+    ctx.lineTo(w / 2 + dir.x * 10, h / 2 + dir.z * 10);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Border
+    ctx.strokeStyle = 'rgba(150,160,180,0.4)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, w / 2 - 1, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Full map rendering
+  drawFullMap() {
+    const canvas = document.getElementById('fullmap-canvas');
+    if (!canvas || !this.dungeonData) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#0a0a15';
+    ctx.fillRect(0, 0, w, h);
+
+    const rooms = this.dungeonData.rooms;
+    if (rooms.length === 0) return;
+
+    // Calculate bounds
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const r of rooms) {
+      minX = Math.min(minX, r.x); maxX = Math.max(maxX, r.x + r.w);
+      minZ = Math.min(minZ, r.z); maxZ = Math.max(maxZ, r.z + r.h);
+    }
+    const mapW = maxX - minX;
+    const mapH = maxZ - minZ;
+    const scale = Math.min((w - 40) / mapW, (h - 40) / mapH);
+    const offX = (w - mapW * scale) / 2;
+    const offZ = (h - mapH * scale) / 2;
+
+    // Rooms
+    for (const room of rooms) {
+      const rx = (room.x - minX) * scale + offX;
+      const rz = (room.z - minZ) * scale + offZ;
+      ctx.fillStyle = 'rgba(50,60,80,0.6)';
+      ctx.fillRect(rx, rz, room.w * scale, room.h * scale);
+      ctx.strokeStyle = 'rgba(100,120,160,0.8)';
+      ctx.strokeRect(rx, rz, room.w * scale, room.h * scale);
+    }
+
+    // Save shrines
+    if (this.dungeonData.saveShrines) {
+      for (const shrine of this.dungeonData.saveShrines) {
+        const sx = (shrine.position.x - minX) * scale + offX;
+        const sz = (shrine.position.z - minZ) * scale + offZ;
+        ctx.fillStyle = '#ffcc44';
+        ctx.beginPath();
+        ctx.arc(sx, sz, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffcc44';
+        ctx.font = '10px monospace';
+        ctx.fillText('⛩', sx - 5, sz - 7);
+      }
+    }
+
+    // Player
+    const px = (this.player.position.x - minX) * scale + offX;
+    const pz = (this.player.position.z - minZ) * scale + offZ;
+    ctx.fillStyle = '#44ff44';
+    ctx.beginPath();
+    ctx.arc(px, pz, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#44ff44';
+    ctx.font = '12px monospace';
+    ctx.fillText('YOU', px - 12, pz - 10);
   }
 
   // ===== UI =====
@@ -606,18 +1029,38 @@ export class Game {
     document.getElementById('enemies-remaining').textContent =
       info.enemiesRemaining > 0 ? `ENEMIES: ${info.enemiesRemaining}` : '';
 
+    // Quest tracker
+    const qt = document.getElementById('quest-text');
+    if (qt) {
+      const s = this.waveManager.state;
+      if (s === 'wave_active') {
+        qt.textContent = `${this.t('clearWave')} ${info.wave}/${info.totalWaves}: ${info.enemiesRemaining} remaining`;
+      } else if (s === 'boss_active') {
+        const boss = this.waveManager.getBoss();
+        qt.textContent = `${this.t('defeatBoss')}: ${boss ? boss.typeDef.name : '???'}`;
+      } else if (s === 'shop') {
+        qt.textContent = 'Visit the shop (K) — prepare for the next wave';
+      } else if (s === 'chapter_intro') {
+        qt.textContent = 'Prepare...';
+      } else {
+        qt.textContent = '';
+      }
+    }
+
+    // Pulse/controls indicator
     const indicator = document.getElementById('pulse-indicator');
-    if (this.echolocation.canPulse()) {
-      indicator.textContent = 'SPACE - PULSE  |  Q - HEAL  |  R - MANA';
-    } else {
-      const pct = Math.round(this.echolocation.getCooldownPercent() * 100);
-      indicator.textContent = `RECHARGING ${100 - pct}%`;
+    indicator.textContent = `${this.t('pulse')}  |  ${this.t('heal')}  |  ${this.t('manaKey')}`;
+
+    // iFrame indicator
+    if (this.invincibleTimer > 0) {
+      indicator.textContent += `  |  ${this.t('invincible')}`;
     }
 
     // Save indicator
     const saveEl = document.getElementById('save-indicator');
     if (saveEl) {
       saveEl.style.opacity = this.saveIndicatorTimer > 0 ? '1' : '0';
+      saveEl.textContent = this.t('saved');
     }
   }
 
@@ -646,7 +1089,6 @@ export class Game {
     document.getElementById('shop-fragments').textContent =
       `SPIRIT FRAGMENTS: ${inv.fragments}  |  KARMA: ${this.skillTree.karma}`;
 
-    // Upgrades
     const upgradesDiv = document.getElementById('shop-upgrades');
     upgradesDiv.innerHTML = '';
     for (const up of getUpgrades()) {
@@ -667,7 +1109,6 @@ export class Game {
       upgradesDiv.appendChild(item);
     }
 
-    // Consumables
     const consDiv = document.getElementById('shop-consumables');
     consDiv.innerHTML = '';
     for (const c of this.loot.getConsumables()) {
@@ -682,7 +1123,6 @@ export class Game {
       consDiv.appendChild(item);
     }
 
-    // Skills
     const skillsDiv = document.getElementById('shop-skills');
     if (skillsDiv) {
       skillsDiv.innerHTML = '';
@@ -706,11 +1146,9 @@ export class Game {
       }
     }
 
-    // Equipment
     const equipDiv = document.getElementById('shop-equipment');
     if (equipDiv) {
       equipDiv.innerHTML = '';
-      // Currently equipped
       for (const slot of getSlots()) {
         const eq = this.equipped[slot];
         const item = document.createElement('div');
@@ -725,7 +1163,6 @@ export class Game {
         }
         equipDiv.appendChild(item);
       }
-      // Bag items
       for (const eq of this.equipmentBag) {
         const item = document.createElement('div');
         item.className = 'shop-item';
@@ -766,6 +1203,31 @@ export class Game {
     document.getElementById('game-over').style.display = 'flex';
     document.getElementById('hud').classList.remove('active');
     document.exitPointerLock();
+  }
+
+  respawnFromSave() {
+    document.getElementById('game-over').style.display = 'none';
+    this.gameOver = false;
+    this.hp = this.maxHp;
+    this.mana = this.maxMana;
+    this.fearLevel = 0;
+    this.invincibleTimer = 2.0; // 2s grace period
+
+    // Try to load last save
+    const chapter = this.loadSave();
+    if (chapter) {
+      this.generateDungeon(chapter);
+      this.waveManager.startChapter(chapter - 1);
+    } else {
+      // No save — restart
+      this.generateDungeon(1);
+      this.waveManager.startChapter(0);
+    }
+
+    document.getElementById('hud').classList.add('active');
+    this.input.requestPointerLock(this.renderer.domElement);
+    this.applySkillEffects();
+    this.applyEquipmentEffects();
   }
 
   triggerWin() {
