@@ -5,6 +5,7 @@ export class InputManager {
     this.isLocked = false;
     this.pulsePressed = false;
     this.interactPressed = false;
+    this.mouseDown = false;
 
     window.addEventListener('keydown', (e) => {
       this.keys[e.code] = true;
@@ -19,6 +20,18 @@ export class InputManager {
 
     window.addEventListener('keyup', (e) => {
       this.keys[e.code] = false;
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (this.isLocked && e.button === 0) {
+        this.mouseDown = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this.mouseDown = false;
+      }
     });
 
     window.addEventListener('mousemove', (e) => {

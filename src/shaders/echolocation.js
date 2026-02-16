@@ -3,14 +3,14 @@ import * as THREE from 'three';
 
 export const EchoShaderMaterial = {
   uniforms: {
-    baseColor: { value: new THREE.Color(0.05, 0.05, 0.08) },
+    baseColor: { value: new THREE.Color(0.08, 0.08, 0.10) },
     revealColor: { value: new THREE.Color(0.7, 0.75, 0.9) },
     pulseOrigins: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
     pulseRadii: { value: [0, 0, 0, 0] },
     pulseAges: { value: [0, 0, 0, 0] },
     pulseCount: { value: 0 },
     time: { value: 0 },
-    ambientReveal: { value: 0.02 },
+    ambientReveal: { value: 0.15 },
   },
 
   vertexShader: `
@@ -113,14 +113,14 @@ export const EchoShaderMaterial = {
 export function createEchoMaterial(color) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      baseColor: { value: new THREE.Color(0.02, 0.02, 0.03) },
+      baseColor: { value: new THREE.Color(0.08, 0.08, 0.10) },
       revealColor: { value: new THREE.Color(color || 0xb0b8cc) },
       pulseOrigins: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       pulseRadii: { value: [0, 0, 0, 0] },
       pulseAges: { value: [0, 0, 0, 0] },
       pulseCount: { value: 0 },
       time: { value: 0 },
-      ambientReveal: { value: 0.02 },
+      ambientReveal: { value: 0.15 },
     },
     vertexShader: EchoShaderMaterial.vertexShader,
     fragmentShader: EchoShaderMaterial.fragmentShader,

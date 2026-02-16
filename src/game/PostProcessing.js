@@ -115,20 +115,12 @@ export class PostProcessing {
           vignette = min(vignette, vignette2);
           color *= vignette;
 
-          // === FILM GRAIN (photographic, temporal) ===
-          float grainStrength = 0.06 + fear * 0.06;
+          // === FILM GRAIN (reduced 50%) ===
+          float grainStrength = 0.03 + fear * 0.03;
           float grain = filmGrain(uv, time) * grainStrength;
-          // Grain is stronger in dark areas (like real film)
           float luma = dot(color, vec3(0.299, 0.587, 0.114));
-          float grainLumaScale = mix(1.5, 0.5, luma);
+          float grainLumaScale = mix(1.2, 0.4, luma);
           color += grain * grainLumaScale;
-
-          // === SCANLINES (CRT / PS3 output) ===
-          float scanlineIntensity = 0.03 + fear * 0.02;
-          float scanline = sin(uv.y * resolution.y * 0.8) * scanlineIntensity;
-          // Horizontal scanlines with slight variation
-          float scanline2 = sin(uv.y * resolution.y * 1.6 + time * 2.0) * 0.01;
-          color -= scanline + scanline2;
 
           // === COLOR GRADING (cold, horror palette) ===
           // Shadows pull to deep blue

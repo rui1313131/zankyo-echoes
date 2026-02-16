@@ -11,231 +11,313 @@
       background: #000;
       font-family: 'Segoe UI', 'Yu Gothic', sans-serif;
       cursor: none;
+      user-select: none;
     }
     canvas { display: block; }
 
-    #ui-layer {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-      z-index: 10;
-    }
-
+    /* ===== TITLE SCREEN ===== */
     #title-screen {
-      position: fixed;
-      top: 0; left: 0;
+      position: fixed; top: 0; left: 0;
       width: 100%; height: 100%;
       background: #000;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-      cursor: default;
-      pointer-events: all;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 100; cursor: default; pointer-events: all;
     }
-
     #title-screen h1 {
-      font-size: 120px;
-      color: #e8e8e8;
-      font-family: serif;
+      font-size: 120px; color: #e8e8e8; font-family: serif;
       letter-spacing: 30px;
       text-shadow: 0 0 40px rgba(180,0,0,0.5);
       animation: titlePulse 4s ease-in-out infinite;
     }
-
-    #title-screen h2 {
-      font-size: 24px;
-      color: #888;
-      margin-top: 10px;
-      letter-spacing: 15px;
-      font-weight: 300;
-    }
-
-    #title-screen .subtitle {
-      font-size: 16px;
-      color: #555;
-      margin-top: 40px;
-      letter-spacing: 5px;
-    }
-
-    #title-screen .start-prompt {
-      font-size: 18px;
-      color: #aaa;
-      margin-top: 80px;
-      animation: blink 2s ease-in-out infinite;
-      letter-spacing: 3px;
-    }
+    #title-screen h2 { font-size: 24px; color: #888; margin-top: 10px; letter-spacing: 15px; font-weight: 300; }
+    #title-screen .subtitle { font-size: 16px; color: #555; margin-top: 40px; letter-spacing: 5px; }
+    #title-screen .start-prompt { font-size: 18px; color: #aaa; margin-top: 80px; animation: blink 2s ease-in-out infinite; letter-spacing: 3px; }
 
     @keyframes titlePulse {
       0%, 100% { opacity: 0.8; }
       50% { opacity: 1; text-shadow: 0 0 60px rgba(180,0,0,0.8); }
     }
-
     @keyframes blink {
       0%, 100% { opacity: 0.3; }
       50% { opacity: 1; }
     }
-
-    #hud {
-      display: none;
+    @keyframes slideIn {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
     }
-
-    #hud.active {
-      display: block;
-    }
-
-    #crosshair {
-      position: fixed;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      width: 4px; height: 4px;
-      border-radius: 50%;
-      background: rgba(200,200,200,0.3);
-      z-index: 11;
-    }
-
-    #sanity-bar {
-      position: fixed;
-      bottom: 40px; left: 50%;
-      transform: translateX(-50%);
-      width: 200px; height: 3px;
-      background: rgba(255,255,255,0.1);
-      z-index: 11;
-    }
-
-    #sanity-fill {
-      width: 100%;
-      height: 100%;
-      background: rgba(200,200,200,0.5);
-      transition: width 0.5s ease;
-    }
-
-    #pulse-indicator {
-      position: fixed;
-      bottom: 60px; left: 50%;
-      transform: translateX(-50%);
-      font-size: 11px;
-      color: rgba(200,200,200,0.3);
-      letter-spacing: 3px;
-      z-index: 11;
-    }
-
-    #objective {
-      position: fixed;
-      top: 30px; left: 50%;
-      transform: translateX(-50%);
-      font-size: 13px;
-      color: rgba(200,200,200,0.4);
-      letter-spacing: 2px;
-      z-index: 11;
-      transition: opacity 1s ease;
-    }
-
-    #fear-overlay {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-      z-index: 9;
-      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.8) 100%);
-    }
-
-    #damage-flash {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-      z-index: 12;
-      background: rgba(80,0,0,0);
-      transition: background 0.1s ease;
-    }
-
-    #game-over {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: rgba(0,0,0,0.95);
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 200;
-      pointer-events: all;
-      cursor: default;
-    }
-
-    #game-over h1 {
-      font-size: 60px;
-      color: #8b0000;
-      font-family: serif;
-      letter-spacing: 15px;
-    }
-
-    #game-over p {
-      color: #666;
-      margin-top: 30px;
-      font-size: 14px;
-      letter-spacing: 3px;
-    }
-
-    #game-over .restart {
-      color: #888;
-      margin-top: 60px;
-      font-size: 16px;
-      animation: blink 2s ease-in-out infinite;
-      letter-spacing: 3px;
-      cursor: pointer;
-    }
-
-    #win-screen {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: rgba(0,0,0,0.95);
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 200;
-      pointer-events: all;
-      cursor: default;
-    }
-
-    #win-screen h1 {
-      font-size: 48px;
-      color: #e8e8e8;
-      font-family: serif;
-      letter-spacing: 15px;
-    }
-
-    #win-screen p {
-      color: #888;
-      margin-top: 20px;
-      font-size: 14px;
-      letter-spacing: 2px;
-      max-width: 500px;
-      text-align: center;
-      line-height: 1.8;
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
 
     #loading-screen {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: #000;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 300;
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: #000; display: none; flex-direction: column;
+      align-items: center; justify-content: center; z-index: 300;
+    }
+    #loading-screen p { color: #555; font-size: 14px; letter-spacing: 5px; }
+
+    /* ===== HUD ===== */
+    #hud { display: none; }
+    #hud.active { display: block; }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 6px; height: 6px; border-radius: 50%;
+      border: 1px solid rgba(200,200,200,0.4);
+      z-index: 11;
     }
 
-    #loading-screen p {
-      color: #555;
-      font-size: 14px;
-      letter-spacing: 5px;
+    /* HP Bar */
+    #hp-bar-container {
+      position: fixed; bottom: 50px; left: 30px;
+      width: 180px; z-index: 11;
+    }
+    #hp-bar-label { font-size: 10px; color: rgba(200,200,200,0.4); letter-spacing: 2px; margin-bottom: 3px; }
+    #hp-bar { width: 100%; height: 4px; background: rgba(255,255,255,0.08); }
+    #hp-fill { width: 100%; height: 100%; background: rgba(200,80,80,0.7); transition: width 0.3s ease; }
+
+    /* Mana Bar */
+    #mana-bar-container {
+      position: fixed; bottom: 35px; left: 30px;
+      width: 140px; z-index: 11;
+    }
+    #mana-bar-label { font-size: 10px; color: rgba(200,200,200,0.4); letter-spacing: 2px; margin-bottom: 3px; }
+    #mana-bar { width: 100%; height: 3px; background: rgba(255,255,255,0.08); }
+    #mana-fill { width: 100%; height: 100%; background: rgba(80,140,220,0.7); transition: width 0.3s ease; }
+
+    /* Fragments counter */
+    #fragments-display {
+      position: fixed; top: 20px; right: 30px;
+      font-size: 13px; color: rgba(100,200,255,0.5);
+      letter-spacing: 2px; z-index: 11;
+    }
+
+    /* Element selector */
+    #element-bar {
+      position: fixed; bottom: 25px; left: 50%;
+      transform: translateX(-50%);
+      display: flex; gap: 6px; z-index: 11;
+    }
+    .element-slot {
+      width: 40px; height: 40px;
+      border: 1px solid rgba(255,255,255,0.15);
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; font-size: 9px;
+      color: rgba(200,200,200,0.4); letter-spacing: 1px;
+      position: relative; transition: all 0.2s ease;
+    }
+    .element-slot.active {
+      border-color: rgba(255,255,255,0.5);
+      background: rgba(255,255,255,0.05);
+    }
+    .element-slot.locked {
+      opacity: 0.25;
+    }
+    .element-slot .key {
+      font-size: 11px; color: rgba(200,200,200,0.5); font-weight: bold;
+    }
+    .element-slot .name { font-size: 7px; margin-top: 2px; }
+    .element-slot .cd-overlay {
+      position: absolute; bottom: 0; left: 0;
+      width: 100%; height: 0%;
+      background: rgba(0,0,0,0.6);
+      transition: height 0.1s linear;
+    }
+    .element-slot .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      margin-bottom: 2px;
+    }
+
+    /* Wave/Chapter info */
+    #wave-info {
+      position: fixed; top: 20px; left: 50%;
+      transform: translateX(-50%);
+      text-align: center; z-index: 11;
+    }
+    #wave-chapter { font-size: 11px; color: rgba(200,200,200,0.35); letter-spacing: 3px; }
+    #wave-number { font-size: 10px; color: rgba(200,200,200,0.25); letter-spacing: 2px; margin-top: 2px; }
+    #enemies-remaining { font-size: 10px; color: rgba(200,80,80,0.4); letter-spacing: 2px; margin-top: 3px; }
+
+    /* Boss HP bar */
+    #boss-hp-container {
+      position: fixed; top: 60px; left: 50%;
+      transform: translateX(-50%);
+      width: 300px; display: none; z-index: 11;
+      text-align: center;
+    }
+    #boss-name { font-size: 14px; color: rgba(220,150,50,0.7); letter-spacing: 4px; margin-bottom: 4px; font-family: serif; }
+    #boss-hp-bar { width: 100%; height: 5px; background: rgba(255,255,255,0.08); }
+    #boss-hp-fill { width: 100%; height: 100%; background: rgba(220,150,50,0.7); transition: width 0.3s ease; }
+
+    /* Pulse indicator */
+    #pulse-indicator {
+      position: fixed; bottom: 75px; left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px; color: rgba(200,200,200,0.25);
+      letter-spacing: 2px; z-index: 11;
+    }
+
+    /* Kill feed */
+    #kill-feed {
+      position: fixed; top: 100px; right: 30px;
+      z-index: 11; font-size: 11px;
+      color: rgba(200,200,200,0.3); letter-spacing: 1px;
+    }
+    .kill-entry {
+      animation: fadeIn 0.3s ease;
+      margin-bottom: 3px;
+      transition: opacity 0.5s ease;
+    }
+
+    /* Overlays */
+    #fear-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 9;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.8) 100%);
+    }
+    #damage-flash {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 12;
+      background: rgba(80,0,0,0); transition: background 0.15s ease;
+    }
+
+    /* ===== CHAPTER INTRO OVERLAY ===== */
+    #chapter-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.85);
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 50; pointer-events: none;
+    }
+    #chapter-overlay .chapter-number {
+      font-size: 14px; color: rgba(200,200,200,0.3);
+      letter-spacing: 8px; animation: slideIn 1s ease;
+    }
+    #chapter-overlay .chapter-title {
+      font-size: 72px; color: #e8e8e8; font-family: serif;
+      letter-spacing: 20px; margin-top: 10px;
+      animation: slideIn 1.2s ease;
+    }
+    #chapter-overlay .chapter-subtitle {
+      font-size: 18px; color: #888; letter-spacing: 6px;
+      margin-top: 10px; animation: slideIn 1.4s ease;
+    }
+    #chapter-overlay .chapter-desc {
+      font-size: 13px; color: #555; letter-spacing: 2px;
+      margin-top: 30px; max-width: 400px; text-align: center;
+      line-height: 1.8; animation: slideIn 1.6s ease;
+    }
+
+    /* ===== SHOP / CRAFTING MENU ===== */
+    #shop-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.88);
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 60; pointer-events: all; cursor: default;
+    }
+    #shop-overlay h2 {
+      font-size: 24px; color: rgba(200,200,200,0.6);
+      letter-spacing: 8px; margin-bottom: 5px; font-family: serif;
+    }
+    #shop-fragments {
+      font-size: 13px; color: rgba(100,200,255,0.5);
+      letter-spacing: 2px; margin-bottom: 20px;
+    }
+
+    .shop-section { margin-bottom: 20px; width: 500px; }
+    .shop-section h3 {
+      font-size: 12px; color: rgba(200,200,200,0.35);
+      letter-spacing: 4px; margin-bottom: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      padding-bottom: 5px;
+    }
+
+    .shop-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 10px; margin-bottom: 3px;
+      border: 1px solid rgba(255,255,255,0.06);
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .shop-item:hover {
+      border-color: rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.03);
+    }
+    .shop-item.disabled {
+      opacity: 0.3; pointer-events: none;
+    }
+    .shop-item .item-info {
+      display: flex; flex-direction: column;
+    }
+    .shop-item .item-name { font-size: 12px; color: rgba(200,200,200,0.6); letter-spacing: 1px; }
+    .shop-item .item-desc { font-size: 9px; color: rgba(200,200,200,0.25); margin-top: 2px; }
+    .shop-item .item-cost { font-size: 11px; color: rgba(100,200,255,0.5); letter-spacing: 1px; }
+
+    #shop-close {
+      margin-top: 20px; font-size: 14px; color: #aaa;
+      letter-spacing: 3px; cursor: pointer;
+      animation: blink 2s ease-in-out infinite;
+    }
+
+    /* ===== CHAPTER COMPLETE ===== */
+    #chapter-complete-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.85);
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 55; pointer-events: all; cursor: default;
+    }
+    #chapter-complete-overlay h2 {
+      font-size: 36px; color: #e8e8e8; font-family: serif;
+      letter-spacing: 10px;
+    }
+    #chapter-complete-overlay .stats {
+      font-size: 13px; color: #888; margin-top: 15px;
+      letter-spacing: 2px; line-height: 2;
+    }
+    #chapter-complete-overlay .next-btn {
+      margin-top: 40px; font-size: 16px; color: #aaa;
+      letter-spacing: 3px; cursor: pointer;
+      animation: blink 2s ease-in-out infinite;
+    }
+
+    /* ===== GAME OVER / WIN ===== */
+    #game-over, #win-screen {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.95);
+      display: none; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 200; pointer-events: all; cursor: default;
+    }
+    #game-over h1 { font-size: 60px; color: #8b0000; font-family: serif; letter-spacing: 15px; }
+    #game-over p { color: #666; margin-top: 30px; font-size: 14px; letter-spacing: 3px; }
+    #game-over .restart { color: #888; margin-top: 60px; font-size: 16px; animation: blink 2s ease-in-out infinite; letter-spacing: 3px; cursor: pointer; }
+
+    #win-screen h1 { font-size: 48px; color: #e8e8e8; font-family: serif; letter-spacing: 15px; }
+    #win-screen p { color: #888; margin-top: 20px; font-size: 14px; letter-spacing: 2px; max-width: 500px; text-align: center; line-height: 1.8; }
+
+    /* ===== TOOLTIP ===== */
+    #tooltip {
+      position: fixed; display: none;
+      background: rgba(10,10,15,0.95);
+      border: 1px solid rgba(255,255,255,0.1);
+      padding: 8px 12px; z-index: 100;
+      font-size: 11px; color: #aaa; letter-spacing: 1px;
+      max-width: 200px; pointer-events: none;
+    }
+    #save-indicator {
+      position: fixed; top: 20px; left: 30px;
+      font-size: 11px; color: rgba(100,255,150,0.5);
+      letter-spacing: 2px; z-index: 11;
+      opacity: 0; transition: opacity 0.3s ease;
+    }
+    #continue-btn {
+      margin-top: 30px; font-size: 16px; color: #aaa;
+      letter-spacing: 3px; cursor: pointer; display: none;
+      animation: blink 2s ease-in-out infinite;
     }
   </style>
 </head>
@@ -245,6 +327,7 @@
     <h2>Z A N K Y Ō</h2>
     <div class="subtitle">— ECHOES —</div>
     <div class="start-prompt">CLICK TO BEGIN</div>
+    <div id="continue-btn" onclick="document.dispatchEvent(new Event('continue-game'))"></div>
   </div>
 
   <div id="loading-screen">
@@ -253,24 +336,101 @@
 
   <div id="hud">
     <div id="crosshair"></div>
-    <div id="sanity-bar"><div id="sanity-fill"></div></div>
+
+    <!-- HP & Mana -->
+    <div id="hp-bar-container">
+      <div id="hp-bar-label">HP</div>
+      <div id="hp-bar"><div id="hp-fill"></div></div>
+    </div>
+    <div id="mana-bar-container">
+      <div id="mana-bar-label">MP</div>
+      <div id="mana-bar"><div id="mana-fill"></div></div>
+    </div>
+
+    <!-- Fragments -->
+    <div id="fragments-display">FRAGMENTS: 0</div>
+
+    <!-- Elements -->
+    <div id="element-bar"></div>
+
+    <!-- Wave info -->
+    <div id="wave-info">
+      <div id="wave-chapter"></div>
+      <div id="wave-number"></div>
+      <div id="enemies-remaining"></div>
+    </div>
+
+    <!-- Boss HP -->
+    <div id="boss-hp-container">
+      <div id="boss-name"></div>
+      <div id="boss-hp-bar"><div id="boss-hp-fill"></div></div>
+    </div>
+
+    <!-- Pulse -->
     <div id="pulse-indicator">SPACE - PULSE</div>
-    <div id="objective"></div>
+
+    <!-- Kill feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Overlays -->
     <div id="fear-overlay"></div>
     <div id="damage-flash"></div>
+    <div id="save-indicator">SAVED</div>
   </div>
 
+  <!-- Chapter intro -->
+  <div id="chapter-overlay">
+    <div class="chapter-number"></div>
+    <div class="chapter-title"></div>
+    <div class="chapter-subtitle"></div>
+    <div class="chapter-desc"></div>
+  </div>
+
+  <!-- Shop -->
+  <div id="shop-overlay">
+    <h2>鍛冶場</h2>
+    <div id="shop-fragments"></div>
+    <div class="shop-section">
+      <h3>UPGRADES</h3>
+      <div id="shop-upgrades"></div>
+    </div>
+    <div class="shop-section">
+      <h3>CONSUMABLES</h3>
+      <div id="shop-consumables"></div>
+    </div>
+    <div class="shop-section">
+      <h3>SKILLS (KARMA)</h3>
+      <div id="shop-skills"></div>
+    </div>
+    <div class="shop-section">
+      <h3>EQUIPMENT</h3>
+      <div id="shop-equipment"></div>
+    </div>
+    <div id="shop-close">CLICK TO CONTINUE  |  K — TOGGLE</div>
+  </div>
+
+  <!-- Chapter complete -->
+  <div id="chapter-complete-overlay">
+    <h2>浄化</h2>
+    <div class="stats" id="chapter-stats"></div>
+    <div class="next-btn" id="next-chapter-btn">NEXT CHAPTER</div>
+  </div>
+
+  <!-- Game over -->
   <div id="game-over">
     <h1>魂喰</h1>
     <p>YOUR SOUL HAS BEEN CONSUMED</p>
     <div class="restart" onclick="location.reload()">CLICK TO RETRY</div>
   </div>
 
+  <!-- Win screen -->
   <div id="win-screen">
     <h1>解放</h1>
-    <p>You have purified the temple and broken the curse. The echoes fall silent. Dawn breaks through the ancient walls.</p>
+    <p>Izanami has fallen. The echoes cease. Light returns to the mortal world.</p>
     <p style="margin-top: 40px; color: #555;">Thank you for playing 残響 ZANKYŌ</p>
   </div>
+
+  <div id="tooltip"></div>
 
   <script type="module" src="/src/main.js"></script>
 </body>
