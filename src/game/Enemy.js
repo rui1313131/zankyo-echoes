@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildEnemyMesh } from './EnemyTypes.js';
+import { buildEnemyMesh, getHorrorArchetype } from './EnemyTypes.js';
 
 export class Enemy {
   constructor(scene, typeDef, spawnPos) {
@@ -11,13 +11,16 @@ export class Enemy {
     this.damage = typeDef.damage;
     this.speed = typeDef.speed;
     this.alive = true;
-    this.state = 'idle'; // idle, chase, attack, stagger, dead, stare
+    this.state = 'idle'; // idle, chase, attack, stagger, dead, stare, stunned
     this.attackCooldown = 0;
     this.attackRange = typeDef.category === 'caster' ? 8 : 1.8;
     this.aggroRange = typeDef.category === 'caster' ? 15 : 12;
     this.staggerTimer = 0;
     this.animTimer = 0;
     this.floatPhase = Math.random() * Math.PI * 2;
+
+    // Horror archetype
+    this.archetype = getHorrorArchetype(typeDef);
 
     // Boss phases
     this.bossPhase = 0;
@@ -49,6 +52,15 @@ export class Enemy {
     // Jumpscare
     this.jumpscareTriggered = false;
     this.jumpscareChance = typeDef.category === 'stalker' ? 0.08 : 0.03;
+
+    // Light reaction — enemy gets stunned by direct flashlight
+    this.lightStunTimer = 0;
+    this.isLit = false; // is currently illuminated by flashlight
+    this.aggressiveTimer = 0; // UV light aggression boost
+    this.baseSpeed = typeDef.speed;
+
+    // Sound timers (archetype-specific ambient sounds)
+    this.ambientSoundTimer = 2 + Math.random() * 4;
   }
 
   takeDamage(amount) {
@@ -61,8 +73,8 @@ export class Enemy {
     this.materials.forEach(m => {
       if (m.emissive) {
         m._origEmissiveIntensity = m.emissiveIntensity;
-        m.emissiveIntensity = 5.0;
         m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 5.0;
       }
     });
 
@@ -84,6 +96,47 @@ export class Enemy {
     }
   }
 
+  // Check if this enemy is hit by flashlight beam
+  // flashlightMode: 'normal' | 'uv' | 'off'
+  checkFlashlightHit(cameraPos, cameraDir, flashlightOn, flashlightMode) {
+    if (!flashlightOn || !this.alive) {
+      this.isLit = false;
+      return;
+    }
+    const toEnemy = new THREE.Vector3().subVectors(this.position, cameraPos);
+    toEnemy.y = 0;
+    const dist = toEnemy.length();
+    if (dist > 15 || dist < 0.5) {
+      this.isLit = false;
+      return;
+    }
+    toEnemy.normalize();
+    const camDir = cameraDir.clone();
+    camDir.y = 0;
+    camDir.normalize();
+    const dot = toEnemy.dot(camDir);
+    // Flashlight cone ~ 30 degrees
+    this.isLit = dot > 0.85 && dist < 10;
+
+    if (this.isLit && dist < 8) {
+      if (flashlightMode === 'normal') {
+        // Normal light: enemy freezes / stuns when lit directly
+        this.lightStunTimer += 0.016;
+        if (this.lightStunTimer > 0.5) {
+          this.state = 'stunned';
+          this.staggerTimer = 0.5;
+        }
+      } else if (flashlightMode === 'uv') {
+        // UV light: enemy becomes AGGRESSIVE — speed boost for 2 seconds
+        this.aggressiveTimer = 2.0;
+        this.speed = this.baseSpeed * 1.5;
+        this.lightStunTimer = 0;
+      }
+    } else {
+      this.lightStunTimer = Math.max(0, this.lightStunTimer - 0.032);
+    }
+  }
+
   // Check if this enemy is in the player's view frustum / looking direction
   checkIfWatched(cameraPos, cameraDir) {
     const toEnemy = new THREE.Vector3().subVectors(this.position, cameraPos);
@@ -98,7 +151,6 @@ export class Enemy {
     camDir.y = 0;
     camDir.normalize();
     const dot = toEnemy.dot(camDir);
-    // Player is looking at enemy if dot > 0.7 (within ~45° cone)
     this.isBeingWatched = dot > 0.7;
   }
 
@@ -108,10 +160,30 @@ export class Enemy {
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.animTimer += dt;
     this.floatPhase += dt * 2;
+    this.ambientSoundTimer -= dt;
+
+    // UV aggression timer — revert speed when expired
+    if (this.aggressiveTimer > 0) {
+      this.aggressiveTimer -= dt;
+      if (this.aggressiveTimer <= 0) {
+        this.speed = this.baseSpeed;
+      }
+    }
 
     // Check Weeping Angel status
     if (cameraPos && cameraDir) {
       this.checkIfWatched(cameraPos, cameraDir);
+    }
+
+    // Stunned recovery
+    if (this.state === 'stunned') {
+      this.staggerTimer -= dt;
+      if (this.staggerTimer <= 0) {
+        this.state = 'chase';
+        this.lightStunTimer = 0;
+      }
+      this.updateMeshPosition(dt);
+      return;
     }
 
     // Stagger recovery
@@ -128,7 +200,7 @@ export class Enemy {
           }
         }
       });
-      this.updateMeshPosition();
+      this.updateMeshPosition(dt);
       return;
     }
 
@@ -146,10 +218,8 @@ export class Enemy {
         if (this.isBeingWatched) {
           this.state = 'stare';
           this.rushMultiplier = 1.0;
-          // Enemy freezes — don't move
         } else {
           this.state = 'chase';
-          // Rush when player looks away — gradually increase
           this.rushMultiplier = Math.min(2.5, this.rushMultiplier + dt * 2.0);
           this.executeBehavior(dt, playerPos, distToPlayer);
         }
@@ -163,25 +233,32 @@ export class Enemy {
       this.state = 'attack';
     }
 
-    this.updateMeshPosition();
+    this.updateMeshPosition(dt);
   }
 
-  // Check if jumpscare should trigger
+  // Check if jumpscare should trigger (death jumpscare)
   shouldJumpscare(distToPlayer) {
     if (this.jumpscareTriggered) return false;
     if (distToPlayer > 3.0 || distToPlayer < 0.5) return false;
     if (!this.isBeingWatched) return false;
-    // Random chance per frame
-    return Math.random() < this.jumpscareChance * 0.016; // ~per frame at 60fps
+    return Math.random() < this.jumpscareChance * 0.016;
   }
 
   triggerJumpscare() {
     this.jumpscareTriggered = true;
-    // Enemy vanishes after jumpscare
     setTimeout(() => {
       this.alive = false;
       this.state = 'dead';
     }, 500);
+  }
+
+  // Should this enemy play its ambient sound?
+  shouldPlayAmbientSound() {
+    if (this.ambientSoundTimer <= 0) {
+      this.ambientSoundTimer = 3 + Math.random() * 5;
+      return true;
+    }
+    return false;
   }
 
   executeBehavior(dt, playerPos, dist) {
@@ -311,26 +388,67 @@ export class Enemy {
     }
   }
 
-  updateMeshPosition() {
+  updateMeshPosition(dt) {
     this.mesh.position.copy(this.position);
 
-    // Floating for casters/specials
-    if (this.typeDef.category === 'caster' || this.typeDef.category === 'special') {
-      this.mesh.position.y = Math.sin(this.floatPhase) * 0.2;
-    }
-
-    // Animate orbiting parts for casters
-    if (this.typeDef.category === 'caster') {
-      this.mesh.children.forEach(child => {
-        if (child.userData.orbAngle !== undefined) {
-          child.userData.orbAngle += 0.03;
-          child.position.x = Math.cos(child.userData.orbAngle) * child.userData.orbRadius;
-          child.position.z = Math.sin(child.userData.orbAngle) * child.userData.orbRadius;
+    // === ARCHETYPE-SPECIFIC ANIMATIONS ===
+    switch (this.archetype) {
+      case 'screamer':
+        // Hair sway + twitching for "The Woman"
+        if (this.state === 'chase') {
+          const jitterX = 1 + Math.sin(this.animTimer * 25) * 0.04;
+          const jitterY = 1 + Math.cos(this.animTimer * 30) * 0.03;
+          const jitterZ = 1 + Math.sin(this.animTimer * 22 + 1) * 0.04;
+          this.mesh.scale.set(
+            this.typeDef.scale * jitterX,
+            this.typeDef.scale * jitterY,
+            this.typeDef.scale * jitterZ
+          );
         }
-      });
+        // Hair strand sway animation
+        this.mesh.children.forEach(child => {
+          if (child.userData.hairStrand) {
+            const i = child.userData.hairIndex || 0;
+            child.rotation.z = Math.sin(this.animTimer * 3 + i * 0.7) * 0.12;
+            child.rotation.x += Math.cos(this.animTimer * 2.5 + i * 0.5) * 0.002;
+          }
+        });
+        break;
+
+      case 'shade':
+        // Floating bob + ghostly sway
+        this.mesh.position.y += Math.sin(this.floatPhase) * 0.3 + 0.5;
+        this.mesh.rotation.y += dt * 0.3;
+        // Pulsing core intensity
+        this.mesh.children.forEach(child => {
+          if (child.userData.isPulsingCore && child.material) {
+            child.material.emissiveIntensity = 1.5 + Math.sin(this.animTimer * 4) * 0.8;
+          }
+          // Wisp orbit
+          if (child.userData.orbAngle !== undefined) {
+            child.userData.orbAngle += dt * 2;
+            child.position.x = Math.cos(child.userData.orbAngle) * child.userData.orbRadius;
+            child.position.z = Math.sin(child.userData.orbAngle) * child.userData.orbRadius;
+          }
+          // Tendril sway
+          if (child.userData.tendrilIndex !== undefined) {
+            const ti = child.userData.tendrilIndex;
+            child.rotation.z = Math.cos(ti) * 0.4 + Math.sin(this.animTimer * 2 + ti) * 0.15;
+          }
+        });
+        break;
+
+      case 'butcher':
+        // Heavy swaying — slow, menacing
+        if (this.state === 'chase') {
+          const sway = Math.sin(this.animTimer * 3) * 0.04;
+          this.mesh.rotation.z = sway;
+          this.mesh.rotation.x = Math.sin(this.animTimer * 2.5 + 0.5) * 0.02;
+        }
+        break;
     }
 
-    // Scale pulse when staggered
+    // Stagger pulse
     if (this.state === 'stagger') {
       const pulse = 1 + Math.sin(this.animTimer * 20) * 0.1;
       this.mesh.scale.setScalar(this.typeDef.scale * pulse);
@@ -338,8 +456,13 @@ export class Enemy {
       // Enemy frozen — slight vibration
       const tremble = 1 + Math.sin(this.animTimer * 40) * 0.02;
       this.mesh.scale.setScalar(this.typeDef.scale * tremble);
-    } else {
-      this.mesh.scale.setScalar(this.typeDef.scale);
+    } else if (this.state === 'stunned') {
+      // Light stunned — flicker opacity + shrink
+      const flicker = 0.5 + Math.sin(this.animTimer * 30) * 0.3;
+      this.materials.forEach(m => {
+        if (m.transparent !== undefined) m.opacity = flicker;
+      });
+      this.mesh.scale.setScalar(this.typeDef.scale * 0.9);
     }
   }
 

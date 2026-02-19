@@ -57,6 +57,11 @@ export class InputManager {
     return m;
   }
 
+  // Non-consuming peek for weapon sway (reads current accumulated movement)
+  peekMouseMovement() {
+    return { x: this.mouseMovement.x, y: this.mouseMovement.y };
+  }
+
   consumePulse() {
     if (this.pulsePressed) {
       this.pulsePressed = false;

@@ -13,54 +13,7 @@ import { getUpgrades, canAffordUpgrade, applyUpgrade } from './Loot.js';
 import { SkillTree } from './SkillTree.js';
 import { rollEquipmentDrop, getEquipmentStatSummary, getRarityColor, getSlots } from './Equipment.js';
 import { SaveSystem } from './SaveSystem.js';
-
-// i18n strings
-const LANG = {
-  en: {
-    pulse: 'F — FLASHLIGHT',
-    heal: 'Q — HEAL',
-    manaKey: 'R — MANA',
-    flashlightOn: 'FLASHLIGHT ON',
-    flashlightOff: 'FLASHLIGHT OFF',
-    saved: 'SAVED',
-    objective: 'Current Objective',
-    clearWave: 'Clear Wave',
-    defeatBoss: 'Defeat the Boss',
-    findKey: 'Find the Key',
-    gameOver: 'YOU DIED',
-    respawnMsg: 'Loading last save point...',
-    controls: 'WASD — Move | Shift — Sprint | Mouse — Look',
-    controlsMore: 'F — Flashlight | K — Skills | M — Map | Tab — Shop',
-    settingsTitle: 'SETTINGS & HELP',
-    howToPlay: 'HOW TO PLAY',
-    language: 'Language',
-    close: 'CLOSE',
-    saveShrine: 'PRESS E — SAVE AT SHRINE',
-    invincible: 'INVINCIBLE',
-  },
-  jp: {
-    pulse: 'F — 懐中電灯',
-    heal: 'Q — 回復',
-    manaKey: 'R — マナ',
-    flashlightOn: '懐中電灯 ON',
-    flashlightOff: '懐中電灯 OFF',
-    saved: 'セーブ完了',
-    objective: '現在の目標',
-    clearWave: 'ウェーブクリア',
-    defeatBoss: 'ボスを倒せ',
-    findKey: '鍵を探せ',
-    gameOver: '死亡',
-    respawnMsg: '最後のセーブポイントから再開...',
-    controls: 'WASD — 移動 | Shift — ダッシュ | マウス — 視点',
-    controlsMore: 'F — 懐中電灯 | K — スキル | M — マップ | Tab — ショップ',
-    settingsTitle: '設定 & ヘルプ',
-    howToPlay: '遊び方',
-    language: '言語',
-    close: '閉じる',
-    saveShrine: 'E — 神社でセーブ',
-    invincible: '無敵',
-  },
-};
+import { getT, LANGUAGES } from '../i18n.js';
 
 export class Game {
   constructor() {
@@ -102,6 +55,7 @@ export class Game {
 
     // Flashlight
     this.flashlightOn = true;
+    this.flashlightMode = 'normal'; // 'normal' | 'uv' | 'off'
     this.flashlight = null;
     this.flashlightArm = null;
     this.ambientLight = null;
@@ -121,16 +75,45 @@ export class Game {
     this.minimapCanvas = null;
     this.minimapCtx = null;
 
-    // Language
-    this.lang = 'en';
+    // Language — default to Japanese, load from localStorage
+    this.lang = localStorage.getItem('zankyo-lang') || 'ja';
+    this._t = getT(this.lang);
+
+    // Volumetric light cone
+    this.volumetricCone = null;
 
     // Jumpscare overlay
     this.jumpscareTimer = 0;
 
+    // Weapon sway
+    this.swayX = 0;
+    this.swayY = 0;
+
+    // Footprints (UV-visible)
+    this.footprints = [];
+    this.footprintTimer = 0;
+    this.footprintMaterial = null;
+
+    // Hiding state
+    this.isHiding = false;
+    this.hidingHeartbeatTimer = 0;
+    this.nearHidingSpot = null;
+    this.nearDoor = null;
+
+    // Doors
+    this.doors = [];
+
     this.allMaterials = [];
   }
 
-  t(key) { return LANG[this.lang][key] || key; }
+  t(key, params) { return this._t(key, params); }
+
+  setLanguage(langId) {
+    this.lang = langId;
+    this._t = getT(langId);
+    localStorage.setItem('zankyo-lang', langId);
+    this.updateSettingsContent();
+  }
 
   async init() {
     this.scene = new THREE.Scene();
@@ -151,12 +134,12 @@ export class Game {
     this.skillTree = new SkillTree();
     this.dungeon = new ProceduralDungeon(this.scene);
 
-    // Ambient light — low but present
-    this.ambientLight = new THREE.AmbientLight(0x1a1a2e, 0.4);
+    // Ambient light — very low for horror
+    this.ambientLight = new THREE.AmbientLight(0x1a1a2e, 0.1);
     this.scene.add(this.ambientLight);
 
-    // Flashlight (SpotLight attached to camera)
-    this.flashlight = new THREE.SpotLight(0xffeedd, 6.0, 30, Math.PI / 5, 0.5, 1.5);
+    // Flashlight (SpotLight attached to camera) — Search mode: warm white, narrow, long range
+    this.flashlight = new THREE.SpotLight(0xfff5e0, 3.0, 35, Math.PI / 7, 0.3, 1.5);
     this.flashlight.position.set(0.3, -0.2, 0);
     this.flashlight.castShadow = true;
     this.flashlight.shadow.mapSize.set(512, 512);
@@ -169,6 +152,17 @@ export class Game {
     this.createFlashlightModel();
 
     this.scene.add(this.camera.threeCamera);
+
+    // Footprint material (only visible under UV light)
+    this.footprintMaterial = new THREE.MeshStandardMaterial({
+      color: 0x7700ff,
+      emissive: 0x7700ff,
+      emissiveIntensity: 0.5,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
 
     // Post processing
     this.postProcessing = new PostProcessing(
@@ -200,39 +194,137 @@ export class Game {
   createFlashlightModel() {
     const armGroup = new THREE.Group();
 
-    // Arm (cylinder, skin color)
-    const armMat = new THREE.MeshStandardMaterial({ color: 0xd4a574, roughness: 0.8 });
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.5, 8), armMat);
-    arm.rotation.x = Math.PI / 2.5;
-    arm.rotation.z = -0.3;
-    arm.position.set(0, -0.12, -0.25);
-    armGroup.add(arm);
+    // PBR skin material
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a574, roughness: 0.7, metalness: 0.05,
+      emissive: 0x1a0a00, emissiveIntensity: 0.05,
+    });
 
-    // Hand
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), armMat);
-    hand.position.set(0, -0.04, -0.45);
-    armGroup.add(hand);
+    // === FOREARM/WRIST ===
+    const forearm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.04, 0.35, 8), skinMat
+    );
+    forearm.rotation.x = Math.PI / 2.3;
+    forearm.rotation.z = -0.25;
+    forearm.position.set(0, -0.12, -0.2);
+    armGroup.add(forearm);
 
-    // Flashlight body (dark cylinder)
-    const flMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.3, metalness: 0.7 });
-    const flBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.25, 8), flMat);
+    // === PALM ===
+    const palm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.04, 0.10), skinMat
+    );
+    palm.position.set(0, -0.03, -0.42);
+    palm.rotation.x = -0.2;
+    armGroup.add(palm);
+
+    // === TACTICAL FLASHLIGHT ===
+    const flMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1a1a, metalness: 0.85, roughness: 0.15,
+    });
+
+    // Main body
+    const flBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.028, 0.22, 12), flMat
+    );
     flBody.rotation.x = Math.PI / 2;
-    flBody.position.set(0, 0.0, -0.55);
+    flBody.position.set(0, 0.0, -0.52);
     armGroup.add(flBody);
 
-    // Flashlight lens (glowing)
+    // Wider head
+    const flHead = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 0.06, 12), flMat
+    );
+    flHead.rotation.x = Math.PI / 2;
+    flHead.position.set(0, 0.0, -0.65);
+    armGroup.add(flHead);
+
+    // Grip texture — ring segments
+    for (let i = 0; i < 4; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.025, 0.003, 4, 8), flMat
+      );
+      ring.position.set(0, 0.0, -0.44 - i * 0.04);
+      ring.rotation.x = Math.PI / 2;
+      armGroup.add(ring);
+    }
+
+    // Lens (glowing)
     const lensMat = new THREE.MeshStandardMaterial({
       color: 0xffeecc, emissive: 0xffcc88, emissiveIntensity: 2.0,
     });
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.028, 8), lensMat);
-    lens.position.set(0, 0.0, -0.68);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), lensMat);
+    lens.position.set(0, 0.0, -0.685);
     armGroup.add(lens);
     this.flashlightLensMat = lensMat;
+
+    // Tail cap button (red dot)
+    const btnMat = new THREE.MeshStandardMaterial({
+      color: 0xcc0000, emissive: 0x440000, emissiveIntensity: 0.5,
+    });
+    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), btnMat);
+    btn.position.set(0, 0.0, -0.39);
+    armGroup.add(btn);
+
+    // === FINGERS wrapping around flashlight ===
+    for (let f = 0; f < 4; f++) {
+      // Proximal segment
+      const proximal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.012, 0.01, 0.06, 4), skinMat
+      );
+      const fAngle = (f - 1.5) * 0.18;
+      proximal.position.set(
+        -0.025 + f * 0.016,
+        -0.025,
+        -0.48 - f * 0.02
+      );
+      proximal.rotation.x = -0.5 + fAngle;
+      proximal.rotation.z = 0.3;
+      armGroup.add(proximal);
+
+      // Distal segment (bent ~30deg)
+      const distal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.008, 0.04, 4), skinMat
+      );
+      distal.position.set(
+        -0.03 + f * 0.016,
+        -0.045,
+        -0.50 - f * 0.02
+      );
+      distal.rotation.x = -0.9 + fAngle;
+      distal.rotation.z = 0.3;
+      armGroup.add(distal);
+    }
+
+    // Thumb — on the side
+    const thumb = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.013, 0.011, 0.06, 4), skinMat
+    );
+    thumb.position.set(0.04, -0.01, -0.47);
+    thumb.rotation.x = -0.3;
+    thumb.rotation.z = -0.8;
+    armGroup.add(thumb);
 
     // Position the whole arm in bottom-right of camera view
     armGroup.position.set(0.25, -0.22, -0.3);
     this.camera.threeCamera.add(armGroup);
     this.flashlightArm = armGroup;
+
+    // === VOLUMETRIC LIGHT CONE (dusty beam) ===
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.015,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const coneGeo = new THREE.ConeGeometry(3.0, 15, 16, 1, true);
+    const cone = new THREE.Mesh(coneGeo, coneMat);
+    cone.rotation.x = Math.PI / 2;
+    cone.position.set(0, 0, -7.5);
+    this.camera.threeCamera.add(cone);
+    this.volumetricCone = cone;
+    this.volumetricConeMat = coneMat;
   }
 
   showContinuePrompt() {
@@ -351,24 +443,155 @@ export class Game {
 
   setupUIEvents() {
     document.getElementById('shop-close')?.addEventListener('click', () => this.closeShop());
+    document.getElementById('shop-close-x')?.addEventListener('click', () => this.closeShop());
     document.getElementById('next-chapter-btn')?.addEventListener('click', () => this.advanceChapter());
     document.getElementById('map-close-btn')?.addEventListener('click', () => this.closeMap());
+    document.getElementById('map-close-x')?.addEventListener('click', () => this.closeMap());
     document.getElementById('settings-close-btn')?.addEventListener('click', () => this.closeSettings());
-    document.getElementById('lang-toggle')?.addEventListener('click', () => {
-      this.lang = this.lang === 'en' ? 'jp' : 'en';
-      document.getElementById('lang-toggle').textContent = this.lang === 'en' ? '日本語' : 'English';
-      this.updateSettingsContent();
-    });
+    document.getElementById('settings-close-x')?.addEventListener('click', () => this.closeSettings());
+    // Language dropdown handled in updateSettingsContent
     document.getElementById('respawn-btn')?.addEventListener('click', () => this.respawnFromSave());
   }
 
-  // === FLASHLIGHT ===
+  // === FLASHLIGHT (Dual-Mode: Search ↔ UV) ===
   toggleFlashlight() {
-    this.flashlightOn = !this.flashlightOn;
-    this.flashlight.visible = this.flashlightOn;
-    if (this.flashlightLensMat) {
-      this.flashlightLensMat.emissiveIntensity = this.flashlightOn ? 2.0 : 0.0;
+    // F toggles between Search (bright white narrow) and UV (purple wide)
+    if (this.flashlightMode === 'normal') {
+      // Switch to UV mode
+      this.flashlightMode = 'uv';
+      this.flashlightOn = true;
+      this.flashlight.visible = true;
+      this.flashlight.color.setHex(0x7700ff);
+      this.flashlight.intensity = 1.2;
+      this.flashlight.angle = Math.PI / 5;
+      this.flashlight.distance = 20;
+      this.flashlight.penumbra = 0.4;
+      if (this.flashlightLensMat) {
+        this.flashlightLensMat.color.setHex(0xaa66ff);
+        this.flashlightLensMat.emissive.setHex(0x7700ff);
+        this.flashlightLensMat.emissiveIntensity = 2.0;
+      }
+      // Volumetric cone turns purple
+      if (this.volumetricConeMat) {
+        this.volumetricConeMat.color.setHex(0x7700ff);
+        this.volumetricConeMat.opacity = 0.025;
+      }
+    } else {
+      // Switch to Search mode (default)
+      this.flashlightMode = 'normal';
+      this.flashlightOn = true;
+      this.flashlight.visible = true;
+      this.flashlight.color.setHex(0xfff5e0);
+      this.flashlight.intensity = 3.0;
+      this.flashlight.angle = Math.PI / 7;
+      this.flashlight.distance = 35;
+      this.flashlight.penumbra = 0.3;
+      if (this.flashlightLensMat) {
+        this.flashlightLensMat.color.setHex(0xffeecc);
+        this.flashlightLensMat.emissive.setHex(0xffcc88);
+        this.flashlightLensMat.emissiveIntensity = 2.0;
+      }
+      // Volumetric cone back to white
+      if (this.volumetricConeMat) {
+        this.volumetricConeMat.color.setHex(0xffffff);
+        this.volumetricConeMat.opacity = 0.015;
+      }
     }
+    // Cone always visible when flashlight is on
+    if (this.volumetricCone) {
+      this.volumetricCone.visible = this.flashlightOn;
+    }
+  }
+
+  // === FOOTPRINTS ===
+  dropFootprint(playerPos) {
+    const geo = new THREE.PlaneGeometry(0.15, 0.25);
+    const mesh = new THREE.Mesh(geo, this.footprintMaterial);
+    mesh.rotation.x = -Math.PI / 2; // lay flat on floor
+    // Orient footprint in player's facing direction
+    const cam = this.camera.threeCamera;
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    mesh.rotation.z = -Math.atan2(dir.x, dir.z);
+    mesh.position.set(playerPos.x, 0.02, playerPos.z);
+    this.scene.add(mesh);
+    this.footprints.push(mesh);
+    // Cap at 200 footprints
+    if (this.footprints.length > 200) {
+      const old = this.footprints.shift();
+      this.scene.remove(old);
+      old.geometry.dispose();
+    }
+  }
+
+  // === DOORS ===
+  checkDoorProximity(playerPos) {
+    this.nearDoor = null;
+    for (const door of this.doors) {
+      const dist = playerPos.distanceTo(door.position);
+      if (dist < 2.5) {
+        this.nearDoor = door;
+        break;
+      }
+    }
+  }
+
+  toggleDoor(door) {
+    door.isOpen = !door.isOpen;
+    this.audio.playDoorCreak();
+
+    if (door.isOpen) {
+      // Rotate door 90 degrees to open
+      if (door.axis === 'z') {
+        door.mesh.rotation.y = Math.PI / 2;
+      } else {
+        door.mesh.rotation.y = Math.PI / 2;
+      }
+      // Remove collider so player/enemies can pass
+      const idx = this.dungeonData.colliders.indexOf(door.collider);
+      if (idx !== -1) this.dungeonData.colliders.splice(idx, 1);
+      this.player.setColliders(this.dungeonData.colliders);
+    } else {
+      // Close door
+      door.mesh.rotation.y = 0;
+      this.dungeonData.colliders.push(door.collider);
+      this.player.setColliders(this.dungeonData.colliders);
+    }
+  }
+
+  // === HIDING ===
+  checkHidingSpotProximity(playerPos) {
+    this.nearHidingSpot = null;
+    if (this.isHiding || !this.dungeonData || !this.dungeonData.hidingSpots) return;
+    for (const spot of this.dungeonData.hidingSpots) {
+      const dist = playerPos.distanceTo(spot.position);
+      if (dist < 1.8) {
+        this.nearHidingSpot = spot;
+        break;
+      }
+    }
+  }
+
+  enterHiding() {
+    this.isHiding = true;
+    this.hidingHeartbeatTimer = 0;
+    this.audio.playHidingHeartbeat();
+    const overlay = document.getElementById('hiding-overlay');
+    if (overlay) overlay.style.display = 'flex';
+    // Disable movement
+    this.player.moveSpeed = 0;
+    this.player.sprintSpeed = 0;
+  }
+
+  exitHiding() {
+    this.isHiding = false;
+    const overlay = document.getElementById('hiding-overlay');
+    if (overlay) overlay.style.display = 'none';
+    // Restore movement
+    this.player.moveSpeed = 2.5;
+    this.player.sprintSpeed = 4.0;
+    this.applySkillEffects(); // re-apply any speed bonuses
+    // Brief invincibility on exit
+    this.invincibleTimer = 1.0;
   }
 
   // === MAP ===
@@ -406,28 +629,39 @@ export class Game {
   updateSettingsContent() {
     const el = document.getElementById('settings-content');
     if (!el) return;
+    const langOptions = LANGUAGES.map(l =>
+      `<option value="${l.id}" ${l.id === this.lang ? 'selected' : ''}>${l.label}</option>`
+    ).join('');
     el.innerHTML = `
       <h3>${this.t('howToPlay')}</h3>
       <div class="help-section">
         <p>${this.t('controls')}</p>
         <p>${this.t('controlsMore')}</p>
-        <p>1-5 — Element Select | Click — Cast | E — Interact</p>
+        <p>${this.t('controlsInteract')}</p>
       </div>
       <h3>${this.t('language')}</h3>
-      <button id="lang-toggle" class="lang-btn">${this.lang === 'en' ? '日本語' : 'English'}</button>
+      <select id="lang-select" class="lang-select">${langOptions}</select>
     `;
-    document.getElementById('lang-toggle')?.addEventListener('click', () => {
-      this.lang = this.lang === 'en' ? 'jp' : 'en';
-      this.updateSettingsContent();
+    document.getElementById('lang-select')?.addEventListener('change', (e) => {
+      this.setLanguage(e.target.value);
     });
   }
 
   // === DUNGEON GENERATION ===
   generateDungeon(chapter) {
+    // Clean up old footprints
+    for (const fp of this.footprints) {
+      this.scene.remove(fp);
+      fp.geometry.dispose();
+    }
+    this.footprints = [];
+
     this.dungeonData = this.dungeon.generate(chapter);
     this.player.setColliders(this.dungeonData.colliders);
     this.allMaterials = [...this.dungeonData.materials];
     this.player.position.copy(this.dungeonData.playerSpawn);
+    this.doors = this.dungeonData.doors || [];
+    this.isHiding = false;
 
     const biome = this.dungeonData.biome;
     this.scene.fog.color.set(biome.fogColor);
@@ -474,6 +708,34 @@ export class Game {
     this.player.update(dt);
     this.camera.update(dt, this.input.isMoving, this.fearLevel);
 
+    // Weapon sway — flashlight arm follows mouse + head bob
+    if (this.flashlightArm) {
+      const mouse = this.input.peekMouseMovement ? this.input.peekMouseMovement() : { x: 0, y: 0 };
+      this.swayX += (mouse.x * 0.0003 - this.swayX) * dt * 8;
+      this.swayY += (mouse.y * 0.0002 - this.swayY) * dt * 8;
+      this.swayX *= (1 - dt * 5); // decay
+      this.swayY *= (1 - dt * 5);
+      const bob = this.camera.bobTime || 0;
+      this.flashlightArm.position.x = 0.25 + Math.sin(bob) * 0.01 + this.swayX;
+      this.flashlightArm.position.y = -0.22 + Math.cos(bob) * 0.008 + this.swayY;
+    }
+
+    // Footprints — drop while moving (only visible under UV)
+    if (this.input.isMoving && !this.isHiding) {
+      this.footprintTimer += dt;
+      if (this.footprintTimer >= 1.0) {
+        this.footprintTimer = 0;
+        this.dropFootprint(playerPos);
+      }
+    }
+
+    // Update footprint visibility based on flashlight mode
+    const uvOn = this.flashlightMode === 'uv';
+    if (this.footprintMaterial) {
+      this.footprintMaterial.opacity = uvOn ? 0.6 : 0;
+      this.footprintMaterial.visible = uvOn;
+    }
+
     // Spatial audio
     const cam = this.camera.threeCamera;
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -492,10 +754,31 @@ export class Game {
     // Save shrine proximity check
     this.checkShrineProximity(playerPos);
 
-    // Shrine save (E key)
-    if (this.nearShrine && this.input.consumeInteract()) {
-      this.saveGame();
-      this.audio.playCollect();
+    // Check door/hiding spot proximity
+    this.checkDoorProximity(playerPos);
+    this.checkHidingSpotProximity(playerPos);
+
+    // Handle E key interaction (priority: hiding exit > shrine > door > hiding spot)
+    if (this.input.consumeInteract()) {
+      if (this.isHiding) {
+        this.exitHiding();
+      } else if (this.nearShrine) {
+        this.saveGame();
+        this.audio.playCollect();
+      } else if (this.nearDoor) {
+        this.toggleDoor(this.nearDoor);
+      } else if (this.nearHidingSpot) {
+        this.enterHiding();
+      }
+    }
+
+    // Hiding heartbeat loop
+    if (this.isHiding) {
+      this.hidingHeartbeatTimer += dt;
+      if (this.hidingHeartbeatTimer >= 3.2) {
+        this.hidingHeartbeatTimer = 0;
+        this.audio.playHidingHeartbeat();
+      }
     }
 
     // Combat casting
@@ -517,8 +800,12 @@ export class Game {
     // Update enemies with camera data for Weeping Angel behavior
     const camPos = cam.position.clone();
     const camDir = fwd.clone();
+    // If hiding, give enemies a fake far-away position
+    const enemyTargetPos = this.isHiding ? new THREE.Vector3(9999, 0, 9999) : playerPos;
     for (const enemy of aliveEnemies) {
-      enemy.update(dt, playerPos, camPos, camDir);
+      // Flashlight interaction — pass mode for light reaction
+      enemy.checkFlashlightHit(camPos, camDir, this.flashlightOn, this.flashlightMode);
+      enemy.update(dt, enemyTargetPos, camPos, camDir);
 
       // Check jumpscares
       const distToPlayer = enemy.position.distanceTo(playerPos);
@@ -588,11 +875,6 @@ export class Game {
         this.nearShrine = true;
         break;
       }
-    }
-    const el = document.getElementById('shrine-prompt');
-    if (el) {
-      el.style.display = this.nearShrine ? 'block' : 'none';
-      el.textContent = this.t('saveShrine');
     }
   }
 
@@ -829,7 +1111,7 @@ export class Game {
     if (old) this.equipmentBag.push(old);
   }
 
-  // ===== MINIMAP =====
+  // ===== MINIMAP — Grid-based wall rendering =====
   updateMinimap() {
     if (!this.minimapCtx || !this.dungeonData) return;
     const ctx = this.minimapCtx;
@@ -844,32 +1126,56 @@ export class Game {
     ctx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
     ctx.fill();
 
-    const rooms = this.dungeonData.rooms;
     const playerPos = this.player.position;
-    const scale = 1.5;
+    const grid = this.dungeonData.grid;
+    const gridW = this.dungeonData.gridW;
+    const gridH = this.dungeonData.gridH;
+    const cs = this.dungeon.cellSize;
 
-    // Draw rooms relative to player
+    // Calculate cell size on minimap — show ~25 cells radius around player
+    const viewRadius = 25;
+    const cellPx = Math.min(w, h) / (viewRadius * 2);
+
     ctx.save();
     ctx.beginPath();
     ctx.arc(w / 2, h / 2, w / 2 - 2, 0, Math.PI * 2);
     ctx.clip();
 
-    for (const room of rooms) {
-      const rx = (room.cx - playerPos.x) * scale + w / 2;
-      const rz = (room.cz - playerPos.z) * scale + h / 2;
-      const rw = room.w * scale;
-      const rh = room.h * scale;
-      ctx.fillStyle = 'rgba(60,70,90,0.5)';
-      ctx.fillRect(rx - rw / 2, rz - rh / 2, rw, rh);
-      ctx.strokeStyle = 'rgba(100,120,150,0.6)';
-      ctx.strokeRect(rx - rw / 2, rz - rh / 2, rw, rh);
+    // Player grid position
+    const pgx = playerPos.x / cs;
+    const pgz = playerPos.z / cs;
+
+    // Draw grid cells
+    const startX = Math.floor(pgx - viewRadius);
+    const endX = Math.ceil(pgx + viewRadius);
+    const startZ = Math.floor(pgz - viewRadius);
+    const endZ = Math.ceil(pgz + viewRadius);
+
+    for (let gz = startZ; gz <= endZ; gz++) {
+      for (let gx = startX; gx <= endX; gx++) {
+        if (gx < 0 || gx >= gridW || gz < 0 || gz >= gridH) continue;
+        const cellType = grid[gz * gridW + gx];
+        if (cellType === 0) continue; // wall/void — don't draw
+
+        const sx = (gx - pgx) * cellPx + w / 2;
+        const sz = (gz - pgz) * cellPx + h / 2;
+
+        if (cellType === 1) {
+          // Room floor
+          ctx.fillStyle = 'rgba(40,50,65,0.4)';
+        } else {
+          // Corridor
+          ctx.fillStyle = 'rgba(35,45,55,0.3)';
+        }
+        ctx.fillRect(sx, sz, cellPx + 0.5, cellPx + 0.5);
+      }
     }
 
     // Draw save shrines
     if (this.dungeonData.saveShrines) {
       for (const shrine of this.dungeonData.saveShrines) {
-        const sx = (shrine.position.x - playerPos.x) * scale + w / 2;
-        const sz = (shrine.position.z - playerPos.z) * scale + h / 2;
+        const sx = (shrine.position.x / cs - pgx) * cellPx + w / 2;
+        const sz = (shrine.position.z / cs - pgz) * cellPx + h / 2;
         ctx.fillStyle = '#ffcc44';
         ctx.beginPath();
         ctx.arc(sx, sz, 3, 0, Math.PI * 2);
@@ -880,8 +1186,8 @@ export class Game {
     // Draw enemies
     const enemies = this.waveManager.getAliveEnemies();
     for (const enemy of enemies) {
-      const ex = (enemy.position.x - playerPos.x) * scale + w / 2;
-      const ez = (enemy.position.z - playerPos.z) * scale + h / 2;
+      const ex = (enemy.position.x / cs - pgx) * cellPx + w / 2;
+      const ez = (enemy.position.z / cs - pgz) * cellPx + h / 2;
       ctx.fillStyle = '#ff3333';
       ctx.beginPath();
       ctx.arc(ex, ez, 2, 0, Math.PI * 2);
@@ -1029,27 +1335,32 @@ export class Game {
     document.getElementById('enemies-remaining').textContent =
       info.enemiesRemaining > 0 ? `ENEMIES: ${info.enemiesRemaining}` : '';
 
-    // Quest tracker
+    // Quest tracker — i18n enhanced objectives
     const qt = document.getElementById('quest-text');
     if (qt) {
       const s = this.waveManager.state;
       if (s === 'wave_active') {
-        qt.textContent = `${this.t('clearWave')} ${info.wave}/${info.totalWaves}: ${info.enemiesRemaining} remaining`;
+        qt.textContent = this.t('surviveWave', {
+          wave: info.wave, total: info.totalWaves, remaining: info.enemiesRemaining
+        });
       } else if (s === 'boss_active') {
         const boss = this.waveManager.getBoss();
-        qt.textContent = `${this.t('defeatBoss')}: ${boss ? boss.typeDef.name : '???'}`;
+        qt.textContent = this.t('defeatBossName', { name: boss ? boss.typeDef.name : 'Boss' });
       } else if (s === 'shop') {
-        qt.textContent = 'Visit the shop (K) — prepare for the next wave';
+        qt.textContent = this.t('visitShop');
       } else if (s === 'chapter_intro') {
-        qt.textContent = 'Prepare...';
+        const biomeWings = { moss: 'wingNorth', fire: 'wingEast', void: 'wingWest' };
+        const wingKey = biomeWings[this.dungeonData?.biomeId] || 'wingNorth';
+        qt.textContent = this.t('findExit', { wing: this.t(wingKey) });
       } else {
-        qt.textContent = '';
+        qt.textContent = this.t('exploreTemple');
       }
     }
 
     // Pulse/controls indicator
     const indicator = document.getElementById('pulse-indicator');
-    indicator.textContent = `${this.t('pulse')}  |  ${this.t('heal')}  |  ${this.t('manaKey')}`;
+    const modeLabel = this.flashlightMode === 'normal' ? this.t('normal') : this.t('uv');
+    indicator.textContent = `F — ${this.t('lightMode')} [${modeLabel}]  |  ${this.t('heal')}  |  ${this.t('manaKey')}`;
 
     // iFrame indicator
     if (this.invincibleTimer > 0) {
@@ -1061,6 +1372,26 @@ export class Game {
     if (saveEl) {
       saveEl.style.opacity = this.saveIndicatorTimer > 0 ? '1' : '0';
       saveEl.textContent = this.t('saved');
+    }
+
+    // Interaction prompt (contextual, i18n)
+    const interactEl = document.getElementById('interaction-prompt');
+    if (interactEl) {
+      if (this.isHiding) {
+        interactEl.style.display = 'block';
+        interactEl.textContent = this.t('exitHiding');
+      } else if (this.nearShrine) {
+        interactEl.style.display = 'block';
+        interactEl.textContent = this.t('saveShrine');
+      } else if (this.nearDoor) {
+        interactEl.style.display = 'block';
+        interactEl.textContent = this.nearDoor.isOpen ? this.t('closeDoor') : this.t('openDoor');
+      } else if (this.nearHidingSpot) {
+        interactEl.style.display = 'block';
+        interactEl.textContent = this.t('hide');
+      } else {
+        interactEl.style.display = 'none';
+      }
     }
   }
 
@@ -1199,10 +1530,49 @@ export class Game {
 
   triggerGameOver() {
     this.gameOver = true;
-    this.audio.playJumpScare();
-    document.getElementById('game-over').style.display = 'flex';
-    document.getElementById('hud').classList.remove('active');
-    document.exitPointerLock();
+
+    // === VIOLENT DEATH JUMPSCARE SEQUENCE ===
+
+    // 1. Play bone crunch + scream
+    this.audio.playDeathCrunch();
+
+    // 2. Camera shake (0.5 seconds)
+    const cam = this.camera.threeCamera;
+    const origQ = cam.quaternion.clone();
+    let shakeTime = 0;
+    const shakeInterval = setInterval(() => {
+      shakeTime += 16;
+      if (shakeTime > 500) {
+        clearInterval(shakeInterval);
+        cam.quaternion.copy(origQ);
+        return;
+      }
+      const intensity = 0.08 * (1 - shakeTime / 500);
+      cam.quaternion.copy(origQ);
+      cam.rotateX((Math.random() - 0.5) * intensity);
+      cam.rotateY((Math.random() - 0.5) * intensity);
+      cam.rotateZ((Math.random() - 0.5) * intensity * 0.5);
+    }, 16);
+
+    // 3. Show jumpscare overlay with zoom effect
+    const overlay = document.getElementById('jumpscare-overlay');
+    if (overlay) {
+      overlay.style.display = 'flex';
+      const scareText = overlay.querySelector('.scare-text');
+      if (scareText) {
+        scareText.style.transform = 'scale(3)';
+        scareText.style.transition = 'transform 0.5s ease-out';
+        setTimeout(() => { scareText.style.transform = 'scale(1)'; }, 50);
+      }
+    }
+
+    // 4. After 1.5s, show game over screen
+    setTimeout(() => {
+      if (overlay) overlay.style.display = 'none';
+      document.getElementById('game-over').style.display = 'flex';
+      document.getElementById('hud').classList.remove('active');
+      document.exitPointerLock();
+    }, 1500);
   }
 
   respawnFromSave() {

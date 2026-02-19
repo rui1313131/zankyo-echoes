@@ -495,6 +495,198 @@ export class AudioManager {
     osc.stop(now + 0.3);
   }
 
+  // === ARCHETYPE ENEMY SOUNDS ===
+
+  // Screamer — high-pitched shriek burst
+  playScreamerShriek(pos) {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const panner = pos ? this.createSpatialPanner(pos.x, pos.y || 1.0, pos.z) : null;
+    const dest = panner || this.masterGain;
+    if (panner) panner.connect(this.masterGain);
+
+    for (let i = 0; i < 3; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1800 + i * 400 + Math.random() * 300, now);
+      osc.frequency.linearRampToValueAtTime(2500 + Math.random() * 500, now + 0.15);
+      osc.frequency.linearRampToValueAtTime(800, now + 0.4);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      osc.connect(g); g.connect(dest);
+      osc.start(now); osc.stop(now + 0.4);
+    }
+    // Noise burst
+    const dur = 0.2;
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.6;
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
+    const ng = this.ctx.createGain(); ng.gain.setValueAtTime(0.12, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(hp); hp.connect(ng); ng.connect(dest);
+    src.start(now); src.stop(now + dur);
+  }
+
+  // Shade — low, persistent hum/drone
+  playShadeHum(pos) {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const panner = pos ? this.createSpatialPanner(pos.x, pos.y || 1.5, pos.z) : null;
+    const dest = panner || this.masterGain;
+    if (panner) panner.connect(this.masterGain);
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(60 + Math.random() * 20, now);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.linearRampToValueAtTime(0.08, now + 0.5);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+    osc.connect(g); g.connect(dest);
+    osc.start(now); osc.stop(now + 2.0);
+
+    // Detuned second tone for dissonance
+    const osc2 = this.ctx.createOscillator();
+    const g2 = this.ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(63 + Math.random() * 10, now);
+    g2.gain.setValueAtTime(0.04, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+    osc2.connect(g2); g2.connect(dest);
+    osc2.start(now); osc2.stop(now + 2.0);
+  }
+
+  // Butcher — metallic chain drag rhythm
+  playButcherChains(pos) {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const panner = pos ? this.createSpatialPanner(pos.x, pos.y || 1.0, pos.z) : null;
+    const dest = panner || this.masterGain;
+    if (panner) panner.connect(this.masterGain);
+
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.15;
+      const dur = 0.12;
+      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let j = 0; j < d.length; j++) {
+        const tt = j / this.ctx.sampleRate;
+        d[j] = (Math.random() * 2 - 1) * Math.exp(-tt * 25) * 0.5;
+      }
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2000 + Math.random() * 3000, t);
+      bp.Q.setValueAtTime(4, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(bp); bp.connect(g); g.connect(dest);
+      src.start(t); src.stop(t + dur);
+    }
+    // Heavy thud undertone
+    const osc = this.ctx.createOscillator(); const og = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(40, now);
+    og.gain.setValueAtTime(0.15, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    osc.connect(og); og.connect(dest);
+    osc.start(now); osc.stop(now + 0.5);
+  }
+
+  // Death jumpscare — bone crunch + scream (plays before game over)
+  playDeathCrunch() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+
+    // Bone crunch (layered noise + impacts)
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.08;
+      const dur = 0.15;
+      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let j = 0; j < d.length; j++) {
+        const tt = j / this.ctx.sampleRate;
+        d[j] = (Math.random() * 2 - 1) * Math.exp(-tt * 15);
+      }
+      const src = this.ctx.createBufferSource(); src.buffer = buf;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(800 + i * 300, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.3, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(lp); lp.connect(g); g.connect(this.masterGain);
+      src.start(t); src.stop(t + dur);
+    }
+
+    // Scream — multi-oscillator dissonant shriek
+    for (let i = 0; i < 4; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i < 2 ? 'sawtooth' : 'square';
+      osc.frequency.setValueAtTime(300 + i * 200 + Math.random() * 150, now);
+      osc.frequency.linearRampToValueAtTime(100, now + 1.5);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+      osc.connect(g); g.connect(this.masterGain);
+      osc.start(now); osc.stop(now + 1.5);
+    }
+
+    // Heavy impact bass
+    const bass = this.ctx.createOscillator();
+    const bg = this.ctx.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(30, now);
+    bg.gain.setValueAtTime(0.4, now);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+    bass.connect(bg); bg.connect(this.masterGain);
+    bass.start(now); bass.stop(now + 0.8);
+  }
+
+  // Door creak
+  playDoorCreak() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.6;
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / this.ctx.sampleRate;
+      d[i] = Math.sin(t * 400 + Math.sin(t * 50) * 3) * Math.exp(-t * 3) * 0.3;
+    }
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(600, now); bp.Q.setValueAtTime(3, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp); bp.connect(g); g.connect(this.masterGain);
+    src.start(now); src.stop(now + dur);
+  }
+
+  // Heartbeat loop (used when hiding)
+  playHidingHeartbeat() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    // 4 beats
+    for (let b = 0; b < 4; b++) {
+      const t = now + b * 0.8;
+      for (let beat = 0; beat < 2; beat++) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        const offset = beat * 0.15;
+        osc.frequency.setValueAtTime(beat === 0 ? 55 : 42, t + offset);
+        g.gain.setValueAtTime(0.25, t + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.18);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(t + offset); osc.stop(t + offset + 0.25);
+      }
+    }
+  }
+
   dispose() {
     if (this.whisperInterval) clearInterval(this.whisperInterval);
     if (this.drone) this.drone.stop();

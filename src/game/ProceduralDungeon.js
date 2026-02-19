@@ -136,26 +136,14 @@ function carveVCorridor(grid, gridW, x, z1, z2, width) {
   }
 }
 
-// ===== PROP DEFINITIONS =====
+// ===== ROOM TYPES =====
+const ROOM_TYPES = ['tatami', 'corridor', 'storage'];
 
-function createToriiGate(scene, x, z, mat, accentMat) {
-  const g = new THREE.Group();
-  const pillarGeo = new THREE.CylinderGeometry(0.15, 0.15, 3.0, 6);
-  g.add(new THREE.Mesh(pillarGeo, accentMat));
-  g.children[0].position.set(-1, 1.5, 0);
-  const p2 = new THREE.Mesh(pillarGeo, accentMat);
-  p2.position.set(1, 1.5, 0);
-  g.add(p2);
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.15, 0.2), accentMat);
-  beam.position.set(0, 3.0, 0);
-  g.add(beam);
-  const beam2 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 0.15), accentMat);
-  beam2.position.set(0, 2.7, 0);
-  g.add(beam2);
-  g.position.set(x, 0, z);
-  scene.add(g);
-  return g;
+function assignRoomType() {
+  return ROOM_TYPES[Math.floor(Math.random() * ROOM_TYPES.length)];
 }
+
+// ===== PROP DEFINITIONS =====
 
 function createJizoStatue(scene, x, z, mat) {
   const g = new THREE.Group();
@@ -245,6 +233,147 @@ function createLantern(scene, x, z, mat, accentMat) {
   return g;
 }
 
+// === NEW PROPS ===
+
+function createBrokenVase(scene, x, z, mat) {
+  const g = new THREE.Group();
+  // Bulb bottom using lathe-like shape (cylinder + sphere)
+  const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.2, 6, 4, 0, Math.PI * 2, 0, Math.PI * 0.6), mat);
+  bottom.position.y = 0.12;
+  g.add(bottom);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.15, 0.25, 6), mat);
+  neck.position.y = 0.35;
+  g.add(neck);
+  // Broken top — jagged edge (tilted small boxes)
+  for (let i = 0; i < 4; i++) {
+    const shard = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.03), mat);
+    const angle = (i / 4) * Math.PI * 2;
+    shard.position.set(Math.cos(angle) * 0.07, 0.5, Math.sin(angle) * 0.07);
+    shard.rotation.z = (Math.random() - 0.5) * 0.5;
+    g.add(shard);
+  }
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
+function createHangingScroll(scene, x, z, wallMat) {
+  const g = new THREE.Group();
+  const scrollMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2015, roughness: 0.95, metalness: 0.0,
+    emissive: 0x0a0805, emissiveIntensity: 0.2,
+    side: THREE.DoubleSide,
+  });
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.8), scrollMat);
+  paper.position.y = 2.2;
+  g.add(paper);
+  // Wooden rods top and bottom
+  const rodMat = new THREE.MeshStandardMaterial({ color: 0x5a4a30, roughness: 0.8 });
+  const topRod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 4), rodMat);
+  topRod.rotation.z = Math.PI / 2;
+  topRod.position.y = 2.6;
+  g.add(topRod);
+  const botRod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.45, 4), rodMat);
+  botRod.rotation.z = Math.PI / 2;
+  botRod.position.y = 1.8;
+  g.add(botRod);
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
+function createOldTV(scene, x, z, mat) {
+  const g = new THREE.Group();
+  // TV body
+  const tvMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.7, metalness: 0.3 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.45, 0.4), tvMat);
+  body.position.y = 0.45;
+  g.add(body);
+  // Screen — flickering static
+  const screenMat = new THREE.MeshStandardMaterial({
+    color: 0x222233, emissive: 0x334455, emissiveIntensity: 0.8,
+  });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.35), screenMat);
+  screen.position.set(0, 0.47, -0.21);
+  g.add(screen);
+  // Antenna rods
+  for (const side of [-1, 1]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.005, 0.4, 3), tvMat);
+    ant.position.set(side * 0.15, 0.85, 0.1);
+    ant.rotation.z = side * 0.4;
+    g.add(ant);
+  }
+  // Stand
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 0.35), mat);
+  stand.position.y = 0.15;
+  g.add(stand);
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
+function createScatteredPapers(scene, x, z) {
+  const g = new THREE.Group();
+  const paperMat = new THREE.MeshStandardMaterial({
+    color: 0xddddcc, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide,
+  });
+  const count = 4 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < count; i++) {
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.25), paperMat);
+    paper.position.set(
+      (Math.random() - 0.5) * 1.0,
+      0.02,
+      (Math.random() - 0.5) * 1.0
+    );
+    paper.rotation.x = -Math.PI / 2;
+    paper.rotation.z = Math.random() * Math.PI;
+    g.add(paper);
+  }
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
+function createWoodenCrate(scene, x, z, mat) {
+  const g = new THREE.Group();
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x6a5030, roughness: 0.9, metalness: 0.0 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.6), crateMat);
+  body.position.y = 0.25;
+  body.castShadow = true;
+  g.add(body);
+  // Cross planks
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0x5a4020, roughness: 0.95 });
+  const plankH = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.06), plankMat);
+  plankH.position.set(0, 0.25, -0.31);
+  g.add(plankH);
+  const plankV = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), plankMat);
+  plankV.position.set(0, 0.25, -0.31);
+  g.add(plankV);
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
+function createBarrel(scene, x, z, mat) {
+  const g = new THREE.Group();
+  const barrelMat = new THREE.MeshStandardMaterial({ color: 0x5a4530, roughness: 0.85, metalness: 0.05 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 0.7, 8), barrelMat);
+  body.position.y = 0.35;
+  body.castShadow = true;
+  g.add(body);
+  // Metal band rings
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0x666666, metalness: 0.6, roughness: 0.4 });
+  for (const h of [0.15, 0.35, 0.55]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.012, 4, 12), bandMat);
+    band.position.y = h;
+    band.rotation.x = Math.PI / 2;
+    g.add(band);
+  }
+  g.position.set(x, 0, z);
+  scene.add(g);
+  return g;
+}
+
 // Save shrine (glowing statue with light)
 function createSaveShrine(scene, x, z) {
   const g = new THREE.Group();
@@ -300,6 +429,8 @@ export class ProceduralDungeon {
     this.cellSize = 2;
     this.candleLights = []; // for flicker updates
     this.saveShrines = []; // save shrine positions
+    this.doors = []; // interactive doors
+    this.hidingSpots = []; // closets/baskets for hiding
   }
 
   clear() {
@@ -321,6 +452,8 @@ export class ProceduralDungeon {
     this.spawnPoints = [];
     this.candleLights = [];
     this.saveShrines = [];
+    this.doors = [];
+    this.hidingSpots = [];
   }
 
   generate(chapter, seed) {
@@ -358,6 +491,7 @@ export class ProceduralDungeon {
         w: r.w * this.cellSize, h: r.h * this.cellSize,
         cx: (r.x + r.w / 2) * this.cellSize,
         cz: (r.z + r.h / 2) * this.cellSize,
+        type: assignRoomType(),
       });
     }
 
@@ -372,12 +506,22 @@ export class ProceduralDungeon {
     const accentMat = createDungeonMaterial(biome.accentColor, { metalness: 0.15 });
     this.materials.push(wallMat, floorMat, ceilMat, propMat, accentMat);
 
+    // Room-type-specific materials
+    const tatamiFloorMat = createDungeonMaterial(0x4a6a3a, { roughness: 0.95 });
+    const tatamiWallMat = createDungeonMaterial(0x8a7a5a);
+    const corridorFloorMat = createDungeonMaterial(0x5a4530, { roughness: 0.9 });
+    const storageFloorMat = createDungeonMaterial(0x555555, { roughness: 0.95 });
+    this.materials.push(tatamiFloorMat, tatamiWallMat, corridorFloorMat, storageFloorMat);
+
     // Build 3D geometry
     this.buildFloorAndCeiling(grid, gridW, gridH, floorMat, ceilMat);
     this.buildWalls(grid, gridW, gridH, wallMat);
+    this.placeRoomDecorations(biome, tatamiFloorMat, corridorFloorMat, storageFloorMat, propMat);
     this.placeProps(biome, propMat, accentMat);
     this.placeCandles(biome);
     this.placeSaveShrines();
+    this.placeDoors(grid, gridW, gridH, wallMat);
+    this.placeHidingSpots(biome);
 
     // Player spawn at first room center
     if (this.rooms.length > 0) {
@@ -400,6 +544,8 @@ export class ProceduralDungeon {
       biome: biome,
       biomeId: biomeId,
       saveShrines: this.saveShrines,
+      doors: this.doors,
+      hidingSpots: this.hidingSpots,
       grid: grid,
       gridW: gridW,
       gridH: gridH,
@@ -493,25 +639,117 @@ export class ProceduralDungeon {
     }
   }
 
+  // Place room-type-specific decorations (tatami mats, pillars, etc.)
+  placeRoomDecorations(biome, tatamiMat, corridorMat, storageMat, propMat) {
+    for (const room of this.rooms) {
+      const type = room.type || 'tatami';
+
+      if (type === 'tatami') {
+        // Tatami grid overlay — thin green-tinted floor strips
+        const numStrips = Math.floor(room.w / 2);
+        for (let i = 0; i <= numStrips; i++) {
+          const strip = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 0.02, room.h - 0.5), tatamiMat
+          );
+          strip.position.set(room.x + 1 + i * 2, 0.01, room.z + room.h / 2);
+          this.scene.add(strip);
+          this.meshes.push(strip);
+        }
+      } else if (type === 'corridor') {
+        // Pillars every 4 units along walls
+        const pillarMat = new THREE.MeshStandardMaterial({
+          color: 0x5a4a3a, roughness: 0.7, metalness: 0.1,
+        });
+        this.materials.push(pillarMat);
+        const numPillars = Math.floor(room.w / 4);
+        for (let i = 0; i < numPillars; i++) {
+          for (const zOff of [room.z + 0.5, room.z + room.h - 0.5]) {
+            const pillar = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.12, 0.12, 3.5, 8), pillarMat
+            );
+            pillar.position.set(room.x + 2 + i * 4, 1.75, zOff);
+            pillar.castShadow = true;
+            this.scene.add(pillar);
+            this.meshes.push(pillar);
+            this.colliders.push(new THREE.Box3().setFromCenterAndSize(
+              new THREE.Vector3(room.x + 2 + i * 4, 1.75, zOff),
+              new THREE.Vector3(0.3, 3.5, 0.3)
+            ));
+          }
+        }
+      }
+      // Storage rooms get extra crate/barrel clutter via placeProps type weighting
+    }
+
+    // AO-style corner darkening — dark planes at wall-floor junctions
+    for (const room of this.rooms) {
+      const aoMat = new THREE.MeshStandardMaterial({
+        color: 0x000000, transparent: true, opacity: 0.25,
+        side: THREE.DoubleSide, depthWrite: false,
+      });
+      // Place along room edges
+      const edges = [
+        { x: room.x + room.w / 2, z: room.z + 0.1, w: room.w, h: 0.6 },
+        { x: room.x + room.w / 2, z: room.z + room.h - 0.1, w: room.w, h: 0.6 },
+        { x: room.x + 0.1, z: room.z + room.h / 2, w: 0.6, h: room.h },
+        { x: room.x + room.w - 0.1, z: room.z + room.h / 2, w: 0.6, h: room.h },
+      ];
+      for (const e of edges) {
+        const aoPlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(e.w, e.h), aoMat
+        );
+        aoPlane.rotation.x = -Math.PI / 2;
+        aoPlane.position.set(e.x, 0.01, e.z);
+        this.scene.add(aoPlane);
+        this.meshes.push(aoPlane);
+      }
+    }
+  }
+
   placeProps(biome, propMat, accentMat) {
-    const propCreators = [
-      (s, x, z) => createToriiGate(s, x, z, propMat, accentMat),
+    // Expanded prop set with room-type awareness
+    const basePropCreators = [
       (s, x, z) => createJizoStatue(s, x, z, propMat),
       (s, x, z) => createBrokenShrine(s, x, z, propMat),
       (s, x, z) => createDebris(s, x, z, propMat),
       (s, x, z) => createSkeleton(s, x, z, propMat),
-      (s, x, z) => createLantern(s, x, z, propMat, accentMat),
+      (s, x, z) => createBrokenVase(s, x, z, propMat),
+      (s, x, z) => createHangingScroll(s, x, z, propMat),
+      (s, x, z) => createScatteredPapers(s, x, z),
+    ];
+
+    const storagePropCreators = [
+      (s, x, z) => createWoodenCrate(s, x, z, propMat),
+      (s, x, z) => createBarrel(s, x, z, propMat),
+      (s, x, z) => createDebris(s, x, z, propMat),
+    ];
+
+    const tatamiPropCreators = [
+      (s, x, z) => createHangingScroll(s, x, z, propMat),
+      (s, x, z) => createBrokenVase(s, x, z, propMat),
+      (s, x, z) => createScatteredPapers(s, x, z),
     ];
 
     for (let i = 0; i < this.rooms.length; i++) {
       const room = this.rooms[i];
       const area = room.w * room.h;
-      const numProps = Math.min(8, Math.max(3, Math.floor(area / 20)));
+      // Restored medium density: 2-5 props per room
+      const numProps = Math.min(5, Math.max(2, Math.floor(area / 30)));
+
+      // Pick prop creators based on room type
+      let creators;
+      if (room.type === 'storage') {
+        creators = [...storagePropCreators, ...basePropCreators.slice(0, 3)];
+      } else if (room.type === 'tatami') {
+        creators = [...tatamiPropCreators, ...basePropCreators.slice(0, 4)];
+      } else {
+        creators = basePropCreators;
+      }
 
       for (let p = 0; p < numProps; p++) {
         const px = room.x + 2 + Math.random() * (room.w - 4);
         const pz = room.z + 2 + Math.random() * (room.h - 4);
-        const creator = propCreators[Math.floor(Math.random() * propCreators.length)];
+        const creator = creators[Math.floor(Math.random() * creators.length)];
         const prop = creator(this.scene, px, pz);
         this.meshes.push(prop);
 
@@ -573,11 +811,11 @@ export class ProceduralDungeon {
     }
   }
 
-  // Place save shrines in safe rooms (every 3rd room, and first room)
+  // Place SINGLE save shrine per floor (reduced frequency for horror tension)
   placeSaveShrines() {
     if (this.rooms.length === 0) return;
 
-    // Always one in the spawn room
+    // Only one shrine — in the spawn room
     const spawnRoom = this.rooms[0];
     const shrine0 = createSaveShrine(this.scene, spawnRoom.cx + 2, spawnRoom.cz);
     this.meshes.push(shrine0);
@@ -585,15 +823,132 @@ export class ProceduralDungeon {
       position: new THREE.Vector3(spawnRoom.cx + 2, 0, spawnRoom.cz),
       mesh: shrine0,
     });
+  }
 
-    // Additional shrines every ~3 rooms
-    for (let i = 3; i < this.rooms.length; i += 3) {
+  // Place doors at corridor-room connections
+  placeDoors(grid, gridW, gridH, wallMat) {
+    const cs = this.cellSize;
+    const wallH = 3.5;
+    const doorMat = createDungeonMaterial(0x3a2a1a, { roughness: 0.9, metalness: 0.0 });
+    this.materials.push(doorMat);
+
+    // Find corridor cells (value=2) adjacent to room cells (value=1)
+    // Place doors at transitions
+    const placed = new Set();
+    for (let z = 1; z < gridH - 1; z++) {
+      for (let x = 1; x < gridW - 1; x++) {
+        const idx = z * gridW + x;
+        if (grid[idx] !== 2) continue; // only corridor cells
+
+        // Check if adjacent to a room cell
+        const neighbors = [
+          { dx: 0, dz: -1, axis: 'z' }, { dx: 0, dz: 1, axis: 'z' },
+          { dx: -1, dz: 0, axis: 'x' }, { dx: 1, dz: 0, axis: 'x' },
+        ];
+        for (const n of neighbors) {
+          const ni = (z + n.dz) * gridW + (x + n.dx);
+          if (ni < 0 || ni >= grid.length) continue;
+          if (grid[ni] !== 1) continue; // not a room cell
+
+          const key = `${Math.min(x, x + n.dx)},${Math.min(z, z + n.dz)},${n.axis}`;
+          if (placed.has(key)) continue;
+          placed.add(key);
+
+          // Place door at the boundary
+          const doorX = (x + n.dx * 0.5 + 0.5) * cs;
+          const doorZ = (z + n.dz * 0.5 + 0.5) * cs;
+
+          let doorGeo, doorMesh;
+          if (n.axis === 'z') {
+            doorGeo = new THREE.BoxGeometry(cs * 2, wallH, 0.15);
+          } else {
+            doorGeo = new THREE.BoxGeometry(0.15, wallH, cs * 2);
+          }
+          doorMesh = new THREE.Mesh(doorGeo, doorMat);
+          doorMesh.position.set(doorX, wallH / 2, doorZ);
+          doorMesh.castShadow = true;
+          doorMesh.receiveShadow = true;
+          this.scene.add(doorMesh);
+          this.meshes.push(doorMesh);
+
+          doorMesh.updateMatrixWorld();
+          const collider = new THREE.Box3().setFromObject(doorMesh);
+
+          this.doors.push({
+            mesh: doorMesh,
+            collider: collider,
+            isOpen: false,
+            position: new THREE.Vector3(doorX, 0, doorZ),
+            axis: n.axis,
+          });
+          this.colliders.push(collider);
+
+          break; // one door per corridor cell
+        }
+      }
+    }
+
+    // Limit to ~max 8 doors to avoid over-cluttering
+    while (this.doors.length > 8) {
+      const removed = this.doors.pop();
+      this.scene.remove(removed.mesh);
+      removed.mesh.geometry.dispose();
+      const cidx = this.colliders.indexOf(removed.collider);
+      if (cidx !== -1) this.colliders.splice(cidx, 1);
+    }
+  }
+
+  // Place hiding spots (closets) in rooms
+  placeHidingSpots(biome) {
+    const closetMat = createDungeonMaterial(0x2a1a0a, { roughness: 0.95 });
+    this.materials.push(closetMat);
+
+    // Skip first 2 rooms (spawn + safe)
+    for (let i = 2; i < this.rooms.length; i++) {
       const room = this.rooms[i];
-      const shrine = createSaveShrine(this.scene, room.cx, room.cz);
-      this.meshes.push(shrine);
-      this.saveShrines.push({
-        position: new THREE.Vector3(room.cx, 0, room.cz),
-        mesh: shrine,
+      // Place against a wall (room edge)
+      const side = Math.floor(Math.random() * 4);
+      let hx, hz;
+      switch (side) {
+        case 0: hx = room.x + 1.0; hz = room.z + 1.5 + Math.random() * (room.h - 3); break;
+        case 1: hx = room.x + room.w - 1.0; hz = room.z + 1.5 + Math.random() * (room.h - 3); break;
+        case 2: hx = room.x + 1.5 + Math.random() * (room.w - 3); hz = room.z + 1.0; break;
+        default: hx = room.x + 1.5 + Math.random() * (room.w - 3); hz = room.z + room.h - 1.0; break;
+      }
+
+      const closetGroup = new THREE.Group();
+      // Main body
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.0, 0.8), closetMat);
+      body.position.y = 1.0;
+      body.castShadow = true;
+      closetGroup.add(body);
+      // Door panel (slightly different shade)
+      const panelMat = createDungeonMaterial(0x3a2510, { roughness: 0.85 });
+      this.materials.push(panelMat);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.05), panelMat);
+      panel.position.set(0, 1.0, -0.43);
+      closetGroup.add(panel);
+      // Handle
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.7, roughness: 0.3 });
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.12, 4), handleMat);
+      handle.position.set(0.3, 1.0, -0.47);
+      handle.rotation.x = Math.PI / 2;
+      closetGroup.add(handle);
+
+      closetGroup.position.set(hx, 0, hz);
+      this.scene.add(closetGroup);
+      this.meshes.push(closetGroup);
+
+      // Collider for the closet
+      const closetCollider = new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(hx, 1.0, hz),
+        new THREE.Vector3(1.2, 2.5, 1.0)
+      );
+      this.colliders.push(closetCollider);
+
+      this.hidingSpots.push({
+        mesh: closetGroup,
+        position: new THREE.Vector3(hx, 0, hz),
       });
     }
   }
